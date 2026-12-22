@@ -2,7 +2,7 @@ const state = {
   providers: [],
   activeProviderId: '',
   editingProviderId: null,
-  stage: 'start', // 'start' | 'guide' | 'result'
+  stage: 'start', // 'start' | 'guide' | 'conflict' | 'result'
   category: 'auto',
   requirement: '',
   understanding: '',
@@ -11,6 +11,9 @@ const state = {
   answers: [],
   currentStepIndex: 0,
   currentSelected: new Set(),
+  conflictDiagnosis: null,
+  conflictSelections: {},
+  conflictResolutions: [],
   result: null,
   style: 'structured',
   targetLanguage: 'zh',
@@ -69,6 +72,7 @@ function setStage(stage) {
   state.stage = stage;
   $('stageStart').classList.toggle('hidden', stage !== 'start');
   $('stageGuide').classList.toggle('hidden', stage !== 'guide');
+  $('stageConflict').classList.toggle('hidden', stage !== 'conflict');
   $('stageResult').classList.toggle('hidden', stage !== 'result');
 }
 
@@ -541,6 +545,9 @@ async function startGuidedSession() {
     state.answers = [];
     state.currentStepIndex = 0;
     state.currentSelected = new Set();
+    state.conflictDiagnosis = null;
+    state.conflictSelections = {};
+    state.conflictResolutions = [];
     state.result = null;
     state.currentHistoryId = null;
     state.currentRevisions = [];
@@ -556,14 +563,10 @@ async function startGuidedSession() {
   }
 }
 
-function renderRoadmap() {
-  const bar = $('roadmapBar');
-  bar.innerHTML = '';
+function renderRoadmapInto(barEl, { activePhase = 'step' } = {}) {
+  barEl.innerHTML = '';
 
   const totalSteps = Math.max(state.roadmap.length, state.stepHistory.length);
-  const pct = Math.min(95, Math.round(((state.currentStepIndex + 1) / (totalSteps + 1)) * 100));
-  $('progressFill').style.width = `${pct}%`;
-
   for (let i = 0; i < totalSteps; i++) {
     const title =
       state.stepHistory[i]?.dimension ||
@@ -571,26 +574,48 @@ function renderRoadmap() {
       `步骤 ${i + 1}`;
     const item = document.createElement('div');
     item.className = 'roadmap-item';
-    if (i < state.currentStepIndex) {
+    if (activePhase === 'conflict' || i < state.currentStepIndex) {
       item.classList.add('done');
-      item.title = '点击返回修改这一步';
-      item.addEventListener('click', () => jumpToStep(i));
-    } else if (i === state.currentStepIndex) {
+      if (state.stepHistory[i]) {
+        item.title = '点击返回修改这一步';
+        item.addEventListener('click', () => {
+          setStage('guide');
+          jumpToStep(i);
+        });
+      }
+    } else if (activePhase === 'step' && i === state.currentStepIndex) {
       item.classList.add('active');
     }
     item.textContent = `${i + 1}. ${title}`;
-    bar.appendChild(item);
+    barEl.appendChild(item);
 
     const sep = document.createElement('span');
     sep.className = 'roadmap-sep';
     sep.textContent = '→';
-    bar.appendChild(sep);
+    barEl.appendChild(sep);
   }
+
+  const conflictItem = document.createElement('div');
+  conflictItem.className = `roadmap-item${activePhase === 'conflict' ? ' active' : ''}`;
+  conflictItem.textContent = '冲突诊断';
+  barEl.appendChild(conflictItem);
+
+  const sep2 = document.createElement('span');
+  sep2.className = 'roadmap-sep';
+  sep2.textContent = '→';
+  barEl.appendChild(sep2);
 
   const finalItem = document.createElement('div');
   finalItem.className = 'roadmap-item';
   finalItem.textContent = '最终提示词';
-  bar.appendChild(finalItem);
+  barEl.appendChild(finalItem);
+}
+
+function renderRoadmap() {
+  const totalSteps = Math.max(state.roadmap.length, state.stepHistory.length);
+  const pct = Math.min(82, Math.round(((state.currentStepIndex + 1) / (totalSteps + 2)) * 100));
+  $('progressFill').style.width = `${pct}%`;
+  renderRoadmapInto($('roadmapBar'), { activePhase: 'step' });
 }
 
 function renderSpecList(containerEl, answers) {
@@ -704,7 +729,7 @@ function renderGuideView() {
   $('prevStepBtn').disabled = state.currentStepIndex === 0;
   const isLastPlanned = state.currentStepIndex >= state.roadmap.length - 1;
   $('earlySynthesizeBtn').classList.toggle('hidden', state.currentStepIndex === 0 || isLastPlanned);
-  $('nextStepBtn').textContent = isLastPlanned ? '生成最终提示词 →' : '下一步 →';
+  $('nextStepBtn').textContent = isLastPlanned ? '进入冲突诊断 →' : '下一步 →';
 }
 
 function renderOptionSelectionState() {
@@ -762,7 +787,7 @@ async function advanceStep({ skipped = false, forceSynthesize = false } = {}) {
   const isDone = forceSynthesize || nextIndex >= state.roadmap.length;
 
   if (isDone) {
-    await runSynthesize();
+    await runConflictDiagnosis();
     return;
   }
 
@@ -787,7 +812,7 @@ async function advanceStep({ skipped = false, forceSynthesize = false } = {}) {
     });
 
     if (data.readyToSynthesize || !data.step) {
-      await runSynthesize();
+      await runConflictDiagnosis();
       return;
     }
 
@@ -838,6 +863,184 @@ async function runExtraDeepDive() {
   }
 }
 
+async function runConflictDiagnosis() {
+  setLoading(true, '正在检查原始需求与各轮选择之间是否存在冲突...');
+  try {
+    const data = await api('/api/session/diagnose', {
+      method: 'POST',
+      body: JSON.stringify({
+        requirement: state.requirement,
+        category: state.category,
+        understanding: state.understanding,
+        answers: state.answers,
+        providerId: state.activeProviderId
+      })
+    });
+
+    state.conflictDiagnosis = data;
+    state.conflictSelections = {};
+    // Pre-select the first (typically recommended) resolution for each conflict so user can confirm fast or switch
+    for (const c of data.conflicts || []) {
+      const rec = c.resolutions.find((r) => /推荐/.test(r.tag || '')) || c.resolutions[0];
+      state.conflictSelections[c.id] = {
+        chosen: rec ? rec.label : '',
+        custom: ''
+      };
+    }
+
+    setStage('conflict');
+    renderConflictView();
+  } catch (err) {
+    showToast(`冲突诊断失败（${err.message}），你可重试或直接生成`, true);
+  } finally {
+    setLoading(false);
+  }
+}
+
+function renderConflictView() {
+  const diag = state.conflictDiagnosis;
+  if (!diag) return;
+
+  renderRoadmapInto($('conflictRoadmapBar'), { activePhase: 'conflict' });
+  $('conflictProgressFill').style.width = '88%';
+  $('conflictOriginText').textContent = state.requirement;
+  const validAnswers = state.answers.filter((a) => a && !a.skipped);
+  $('conflictSpecCount').textContent = `${validAnswers.length} 项`;
+  renderSpecList($('conflictSpecList'), state.answers);
+
+  const conflicts = diag.conflicts || [];
+  const hasConflicts = Boolean(diag.hasConflicts && conflicts.length > 0);
+
+  $('conflictHeading').textContent = hasConflicts
+    ? `生成前发现 ${conflicts.length} 处需求冲突或张力`
+    : '需求一致性检查通过';
+  $('conflictSummary').textContent = diag.summary || '';
+  $('conflictCleanBox').classList.toggle('hidden', hasConflicts);
+  $('skipConflictBtn').classList.toggle('hidden', !hasConflicts);
+  $('confirmConflictBtn').textContent = hasConflicts
+    ? '确认裁决并生成最终提示词 →'
+    : '生成最终提示词 →';
+
+  const list = $('conflictList');
+  list.innerHTML = '';
+  if (!hasConflicts) return;
+
+  conflicts.forEach((c, cIdx) => {
+    const block = document.createElement('div');
+    block.className = 'conflict-block';
+
+    const head = document.createElement('div');
+    head.className = 'conflict-block-head';
+    const sev = document.createElement('span');
+    sev.className = `severity-badge ${c.severity === 'high' ? 'high' : 'medium'}`;
+    sev.textContent = c.severity === 'high' ? '明显冲突' : '轻度张力';
+    const title = document.createElement('h3');
+    title.className = 'conflict-block-title';
+    title.textContent = `${cIdx + 1}. ${c.title}`;
+    head.append(sev, title);
+    block.appendChild(head);
+
+    if (Array.isArray(c.between) && c.between.length > 0) {
+      const betweenEl = document.createElement('div');
+      betweenEl.className = 'conflict-between';
+      c.between.forEach((src, i) => {
+        if (i > 0) {
+          const vs = document.createElement('span');
+          vs.className = 'conflict-vs';
+          vs.textContent = 'VS';
+          betweenEl.appendChild(vs);
+        }
+        const tag = document.createElement('span');
+        tag.className = 'conflict-source-tag';
+        tag.textContent = src;
+        betweenEl.appendChild(tag);
+      });
+      block.appendChild(betweenEl);
+    }
+
+    if (c.explanation) {
+      const exp = document.createElement('p');
+      exp.className = 'conflict-explanation';
+      exp.textContent = c.explanation;
+      block.appendChild(exp);
+    }
+
+    const resGrid = document.createElement('div');
+    resGrid.className = 'resolution-grid';
+    const currentSel = state.conflictSelections[c.id] || { chosen: '', custom: '' };
+
+    for (const res of c.resolutions) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = `option-card${currentSel.chosen === res.label ? ' selected' : ''}`;
+
+      const top = document.createElement('div');
+      top.className = 'option-top';
+      const label = document.createElement('span');
+      label.className = 'option-label';
+      label.textContent = res.label;
+      top.appendChild(label);
+      if (res.tag) {
+        const tag = document.createElement('span');
+        tag.className = 'option-tag';
+        tag.textContent = res.tag;
+        top.appendChild(tag);
+      }
+      card.appendChild(top);
+
+      if (res.description) {
+        const desc = document.createElement('div');
+        desc.className = 'option-desc';
+        desc.style.paddingLeft = '0';
+        desc.textContent = res.description;
+        card.appendChild(desc);
+      }
+
+      card.addEventListener('click', () => {
+        state.conflictSelections[c.id] = {
+          ...(state.conflictSelections[c.id] || { custom: '' }),
+          chosen: res.label
+        };
+        resGrid.querySelectorAll('.option-card').forEach((el, idx) => {
+          el.classList.toggle('selected', c.resolutions[idx].label === res.label);
+        });
+      });
+
+      resGrid.appendChild(card);
+    }
+    block.appendChild(resGrid);
+
+    const customInput = document.createElement('input');
+    customInput.type = 'text';
+    customInput.className = 'resolution-custom-input';
+    customInput.placeholder = '或输入你的自定义取舍说明（可选）...';
+    customInput.value = currentSel.custom || '';
+    customInput.addEventListener('input', (e) => {
+      state.conflictSelections[c.id] = {
+        ...(state.conflictSelections[c.id] || { chosen: '' }),
+        custom: e.target.value
+      };
+    });
+    block.appendChild(customInput);
+
+    list.appendChild(block);
+  });
+}
+
+function collectConflictResolutions() {
+  const conflicts = state.conflictDiagnosis?.conflicts || [];
+  return conflicts.map((c) => {
+    const sel = state.conflictSelections[c.id] || { chosen: '', custom: '' };
+    return {
+      id: c.id,
+      title: c.title,
+      between: c.between || [],
+      chosen: sel.chosen || '',
+      custom: (sel.custom || '').trim()
+    };
+  });
+}
+
 async function runSynthesize() {
   setLoading(true, '正在根据你的全部选择合成最终提示词...');
   try {
@@ -848,6 +1051,7 @@ async function runSynthesize() {
         category: state.category,
         understanding: state.understanding,
         answers: state.answers,
+        conflictResolutions: state.conflictResolutions || [],
         style: state.style,
         targetLanguage: state.targetLanguage,
         historyId: state.currentHistoryId || undefined,
@@ -1337,6 +1541,9 @@ function bindEvents() {
     state.roadmap = [];
     state.stepHistory = [];
     state.answers = [];
+    state.conflictDiagnosis = null;
+    state.conflictSelections = {};
+    state.conflictResolutions = [];
     state.lastChangeNote = '';
     setDirty(false);
     setStage('start');
@@ -1373,6 +1580,13 @@ function bindEvents() {
     if (state.stage === 'start' && (e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();
       startGuidedSession();
+      return;
+    }
+
+    if (state.stage === 'conflict' && (e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      state.conflictResolutions = collectConflictResolutions();
+      runSynthesize();
       return;
     }
 
@@ -1416,6 +1630,26 @@ function bindEvents() {
   $('skipStepBtn').addEventListener('click', () => advanceStep({ skipped: true }));
   $('earlySynthesizeBtn').addEventListener('click', () => advanceStep({ forceSynthesize: true }));
   $('nextStepBtn').addEventListener('click', () => advanceStep());
+
+  // Conflict diagnosis actions
+  $('conflictBackBtn').addEventListener('click', () => {
+    if (state.stepHistory.length > 0) {
+      state.currentStepIndex = state.stepHistory.length - 1;
+      setStage('guide');
+      renderGuideView();
+    } else {
+      setStage('start');
+    }
+  });
+  $('reDiagnoseBtn').addEventListener('click', runConflictDiagnosis);
+  $('skipConflictBtn').addEventListener('click', () => {
+    state.conflictResolutions = [];
+    runSynthesize();
+  });
+  $('confirmConflictBtn').addEventListener('click', () => {
+    state.conflictResolutions = collectConflictResolutions();
+    runSynthesize();
+  });
 
   // Result actions
   $('toggleCompareBtn').addEventListener('click', () => {

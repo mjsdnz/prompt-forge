@@ -277,6 +277,122 @@ ${targetInstruction}
   };
 }
 
+function formatConflictResolutions(resolutions = []) {
+  if (!Array.isArray(resolutions) || resolutions.length === 0) {
+    return '';
+  }
+  const lines = resolutions
+    .filter((r) => r && (r.chosen || (r.custom && r.custom.trim())))
+    .map((r, idx) => {
+      const decision = [r.chosen, r.custom?.trim() ? `补充：${r.custom.trim()}` : '']
+        .filter(Boolean)
+        .join('；');
+      const pair = Array.isArray(r.between) && r.between.length > 0 ? `（涉及：${r.between.join(' vs ')}）` : '';
+      return `${idx + 1}. [${r.title || '冲突项'}]${pair} => 最终裁决：${decision}`;
+    });
+  return lines.join('\n');
+}
+
+export async function diagnoseConflicts({
+  requirement,
+  category = 'general',
+  understanding = '',
+  answers = [],
+  providerId
+}) {
+  const prompt = `请你作为资深提示词架构师，在正式合成最终提示词之前，对用户的原始需求与所有引导选择进行一次严格的「冲突与张力诊断」。
+
+用户原始需求：
+"""
+${String(requirement || '').trim()}
+"""
+任务类别：${CATEGORY_LABELS[category] || category}
+任务理解：${understanding}
+
+用户已完成的选择：
+${formatAnswers(answers)}
+
+诊断要求：
+1. 仔细比对「原始需求」与「各轮选择」以及「不同轮次选择之间」，检查是否存在：
+   - 直接矛盾或互斥约束（例如：既要求单文件零依赖，又要求后端数据库与多人实时同步；既要求300字极简，又要求深度长文与完整案例）；
+   - 风格/受众/技术栈/输出格式上的严重张力，若不先明确优先级，会让下游 AI 无所适从或顾此失彼。
+2. 严禁为了凑数而强行制造假冲突！如果所有需求逻辑自洽、没有实质性冲突，请诚实返回 "hasConflicts": false 和空数组 "conflicts": []。
+3. 若确实存在冲突，最多提炼 1~4 个最核心的冲突项，为每个冲突提供 2~3 个清晰、可落地的裁决方案（如「优先A」、「优先B」、「折中分层方案」）。
+
+请严格返回如下 JSON 格式：
+{
+  "hasConflicts": true,
+  "summary": "用1句话概括诊断结论（例如：检测到 2 处需求张力，建议先明确取舍；或：各项需求高度一致，未发现明显冲突）",
+  "conflicts": [
+    {
+      "id": "conflict_1",
+      "title": "冲突简短标题（6-16字）",
+      "severity": "high | medium",
+      "between": ["冲突来源A（如：原始需求：...）", "冲突来源B（如：第2步：...）"],
+      "explanation": "用1句话说明为什么这两项放在一起会影响最终提示词效果",
+      "resolutions": [
+        {
+          "label": "裁决方案名称",
+          "description": "选择此方案后最终提示词将如何取舍",
+          "tag": "推荐 | 保守 | 折中"
+        }
+      ]
+    }
+  ]
+}`;
+
+  const cliRes = await invokeUnifiedCli({
+    providerId,
+    system: CORE_SYSTEM_RULE,
+    prompt,
+    temperature: 0.35,
+    expectJson: true
+  });
+
+  const parsed = extractJson(cliRes.content);
+  const rawList = Array.isArray(parsed.conflicts) ? parsed.conflicts : [];
+  const conflicts = rawList
+    .filter((c) => c && c.title && Array.isArray(c.resolutions) && c.resolutions.length > 0)
+    .slice(0, 4)
+    .map((c, idx) => ({
+      id: String(c.id || `conflict_${idx + 1}`),
+      title: String(c.title).trim(),
+      severity: c.severity === 'high' ? 'high' : 'medium',
+      between: Array.isArray(c.between) ? c.between.map((b) => String(b).trim()).filter(Boolean) : [],
+      explanation: String(c.explanation || '').trim(),
+      resolutions: c.resolutions
+        .filter((r) => r && (r.label || typeof r === 'string'))
+        .slice(0, 4)
+        .map((r) =>
+          typeof r === 'string'
+            ? { label: r, description: '', tag: '' }
+            : {
+                label: String(r.label).trim(),
+                description: String(r.description || '').trim(),
+                tag: String(r.tag || '').trim()
+              }
+        )
+    }));
+
+  const hasConflicts = conflicts.length > 0;
+  return {
+    hasConflicts,
+    summary: String(
+      parsed.summary ||
+        (hasConflicts
+          ? `检测到 ${conflicts.length} 处潜在需求冲突，建议先确认取舍再合成最终提示词。`
+          : '需求一致性检查通过，未发现明显冲突，可直接生成最终提示词。')
+    ).trim(),
+    conflicts,
+    meta: {
+      providerId: cliRes.providerId,
+      providerName: cliRes.providerName,
+      model: cliRes.model,
+      durationMs: cliRes.durationMs
+    }
+  };
+}
+
 const STYLE_INSTRUCTIONS = {
   structured: '生成「结构化完整版」提示词：使用清晰的 Markdown 分节（如 角色设定、任务背景、核心要求、约束条件、输出格式、工作流程），逻辑严密、即拿即用。',
   xml: '生成「XML 标签结构版」提示词（借鉴 Anthropic / 现代推理模型最佳实践）：使用语义化 XML 标签如 <role>、<context>、<task>、<requirements>、<constraints>、<output_format> 清晰分隔各模块，便于大模型精准遵循边界。',
@@ -289,6 +405,7 @@ export async function synthesizePrompt({
   category = 'general',
   understanding = '',
   answers = [],
+  conflictResolutions = [],
   style = 'structured',
   targetLanguage = 'zh',
   providerId
@@ -298,6 +415,7 @@ export async function synthesizePrompt({
     targetLanguage === 'en'
       ? '最终生成的 prompt 字段请使用地道、专业的英文编写（title、summary、highlights、usageTips 仍使用中文说明）。'
       : '最终生成的 prompt 字段请使用清晰、专业的简体中文编写。';
+  const resolutionBlock = formatConflictResolutions(conflictResolutions);
 
   const prompt = `现在请根据用户的原始需求和每一轮的引导选择，为用户合成「最终提示词」。
 切记：你输出的是「交给 AI 执行的提示词本身」，绝不是直接完成该任务后的成品！
@@ -311,7 +429,7 @@ ${String(requirement || '').trim()}
 
 用户逐步做出的选择：
 ${formatAnswers(answers)}
-
+${resolutionBlock ? `\n用户已确认的冲突裁决（最高优先级，若与上方零散选择存在张力，必须严格以以下裁决为准）：\n${resolutionBlock}\n` : ''}
 格式要求：
 - ${styleDesc}
 - ${langDesc}

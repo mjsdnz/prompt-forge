@@ -160,7 +160,7 @@ function handleProviders(positionals, flags) {
 }
 
 async function handleGuide(flags) {
-  const { startSession, nextStep, synthesizePrompt } = await import('../prompt/engine.js');
+  const { startSession, nextStep, diagnoseConflicts, synthesizePrompt } = await import('../prompt/engine.js');
   const rl = readline.createInterface({ input, output });
   try {
     console.log('\n=== Prompt Forge 终端提示词引导生成器 ===\n');
@@ -250,12 +250,47 @@ async function handleGuide(flags) {
       current = nextRes.step;
     }
 
+    console.log('\n正在进行生成前冲突需求诊断...');
+    const diag = await diagnoseConflicts({
+      requirement,
+      category: started.category,
+      understanding: started.understanding,
+      answers,
+      providerId: flags.provider
+    });
+
+    const conflictResolutions = [];
+    if (diag.hasConflicts && diag.conflicts.length > 0) {
+      console.log(`\n⚠️  ${diag.summary}\n`);
+      for (let i = 0; i < diag.conflicts.length; i++) {
+        const c = diag.conflicts[i];
+        console.log(`--- 冲突 ${i + 1}/${diag.conflicts.length}：${c.title} ---`);
+        if (c.between?.length) console.log(`涉及：${c.between.join('  vs  ')}`);
+        if (c.explanation) console.log(`说明：${c.explanation}`);
+        c.resolutions.forEach((r, idx) => {
+          console.log(`  ${idx + 1}. ${r.label}${r.description ? ` — ${r.description}` : ''}`);
+        });
+        const pick = (await rl.question('\n请选择裁决方案编号（直接回车采用第 1 项，或输入自定义裁决）> ')).trim();
+        const num = Number(pick);
+        if (!pick) {
+          conflictResolutions.push({ title: c.title, between: c.between, chosen: c.resolutions[0].label, custom: '' });
+        } else if (Number.isInteger(num) && num >= 1 && num <= c.resolutions.length) {
+          conflictResolutions.push({ title: c.title, between: c.between, chosen: c.resolutions[num - 1].label, custom: '' });
+        } else {
+          conflictResolutions.push({ title: c.title, between: c.between, chosen: '', custom: pick });
+        }
+      }
+    } else {
+      console.log(`\n✓ ${diag.summary}`);
+    }
+
     console.log('\n正在为你合成最终提示词...\n');
     const finalRes = await synthesizePrompt({
       requirement,
       category: started.category,
       understanding: started.understanding,
       answers,
+      conflictResolutions,
       style: 'structured',
       providerId: flags.provider
     });

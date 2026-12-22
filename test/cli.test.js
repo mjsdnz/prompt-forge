@@ -72,10 +72,29 @@ if (text.includes('请只回复：OK') || text.includes('请只回复两个字�
       ]
     }
   }));
+} else if (text.includes('冲突与张力诊断')) {
+  console.log(JSON.stringify({
+    hasConflicts: true,
+    summary: '检测到 1 处架构与特效复杂度张力，建议确认优先级。',
+    conflicts: [
+      {
+        id: 'conflict_1',
+        title: '单文件轻量实现与复杂粒子特效存在张力',
+        severity: 'medium',
+        between: ['运行平台：纯前端 HTML5 Canvas', '玩法风格：霓虹赛博风 + 粒子特效'],
+        explanation: '过度复杂的粒子与音效系统可能让单文件代码臃肿且难以维护。',
+        resolutions: [
+          { label: '保持单文件轻量特效', description: '用简洁 Canvas 发光与轻量粒子实现，控制代码在 400 行内', tag: '推荐' },
+          { label: '拆分模块追求完整特效', description: '改为多文件模块结构，实现完整特效与音效系统', tag: '进阶' }
+        ]
+      }
+    ]
+  }));
 } else if (text.includes('为用户合成「最终提示词」')) {
+  const hasResolution = text.includes('保持单文件轻量特效');
   console.log(JSON.stringify({
     title: 'HTML5 霓虹风贪吃蛇开发提示词',
-    prompt: '# 角色设定\\n你是一位资深前端游戏开发工程师。\\n\\n# 任务目标\\n使用单文件 HTML5 Canvas 实现一款霓虹赛博风格的贪吃蛇游戏。',
+    prompt: '# 角色设定\\n你是一位资深前端游戏开发工程师。\\n\\n# 任务目标\\n使用单文件 HTML5 Canvas 实现一款霓虹赛博风格的贪吃蛇游戏。' + (hasResolution ? '\\n\\n# 冲突裁决\\n保持单文件轻量特效，控制代码简洁可维护。' : ''),
     summary: '清晰界定了前端 Canvas 架构、霓虹视觉与进阶玩法约束。',
     highlights: ['HTML5 Canvas 零依赖运行', '霓虹赛博视觉风格', '包含道具与加速机制'],
     usageTips: ['可直接粘贴给任意编程大模型生成完整代码']
@@ -155,13 +174,39 @@ if (text.includes('请只回复：OK') || text.includes('请只回复两个字�
     assert.equal(nextRes.ok, true);
     assert.equal(nextRes.step.dimension, '玩法风格');
 
-    // Synthesize final prompt
     answers.push({
       dimension: '玩法风格',
       question: nextRes.step.question,
       selected: ['霓虹赛博风', '道具与加速机制'],
       custom: ''
     });
+
+    // Pre-synthesis conflict diagnosis
+    const diagRes = await fetch(`${base}/api/session/diagnose`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        requirement: '帮我写一个贪吃蛇',
+        category: startRes.category,
+        understanding: startRes.understanding,
+        answers,
+        providerId: 'mock-cli'
+      })
+    }).then((r) => r.json());
+    assert.equal(diagRes.ok, true);
+    assert.equal(diagRes.hasConflicts, true);
+    assert.equal(diagRes.conflicts.length, 1);
+
+    const conflictResolutions = [
+      {
+        title: diagRes.conflicts[0].title,
+        between: diagRes.conflicts[0].between,
+        chosen: diagRes.conflicts[0].resolutions[0].label,
+        custom: ''
+      }
+    ];
+
+    // Synthesize final prompt with conflict resolutions
     const synthRes = await fetch(`${base}/api/session/synthesize`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -170,6 +215,7 @@ if (text.includes('请只回复：OK') || text.includes('请只回复两个字�
         category: startRes.category,
         understanding: startRes.understanding,
         answers,
+        conflictResolutions,
         style: 'structured',
         targetLanguage: 'zh',
         providerId: 'mock-cli'
@@ -177,6 +223,7 @@ if (text.includes('请只回复：OK') || text.includes('请只回复两个字�
     }).then((r) => r.json());
     assert.equal(synthRes.ok, true);
     assert.ok(synthRes.prompt.includes('HTML5 Canvas'));
+    assert.ok(synthRes.prompt.includes('保持单文件轻量特效'));
     assert.ok(synthRes.historyId);
 
     // Refine prompt & save updated version to project management

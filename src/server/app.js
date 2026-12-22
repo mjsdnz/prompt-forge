@@ -22,6 +22,7 @@ import { invokeUnifiedCli, testProviderViaCli } from '../cli/client.js';
 import {
   startSession,
   nextStep,
+  diagnoseConflicts,
   synthesizePrompt,
   refinePrompt
 } from '../prompt/engine.js';
@@ -156,6 +157,15 @@ export function createApp() {
   app.post('/api/session/next', async (req, res) => {
     try {
       const data = await nextStep(req.body || {});
+      res.json({ ok: true, ...data });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post('/api/session/diagnose', async (req, res) => {
+    try {
+      const data = await diagnoseConflicts(req.body || {});
       res.json({ ok: true, ...data });
     } catch (err) {
       res.status(400).json({ ok: false, error: err.message });

@@ -14,7 +14,7 @@
         <button class="brand" id="brandHome" type="button" title="返回首页">
           <span class="brand-mark" aria-hidden="true">PF</span>
           <span class="brand-title">Prompt Forge</span>
-          <span class="version-tag tabular" id="appVersionTag">v1.0.3</span>
+          <span class="version-tag tabular" id="appVersionTag">v1.0.4</span>
         </button>
         <span class="topbar-divider" aria-hidden="true"></span>
         <span class="topbar-context">提示词精化工作台</span>
@@ -157,7 +157,7 @@
                 </div>
                 <div class="actions-right">
                   <button class="btn btn-secondary hidden" id="earlySynthesizeBtn" type="button">
-                    提前合成
+                    提前进入诊断
                   </button>
                   <button class="btn btn-primary" id="nextStepBtn" type="button">
                     下一步 →
@@ -185,6 +185,62 @@
               <div class="spec-list" id="specList">
                 <div class="empty-muted">每完成一步选择，都会实时记录在这里。</div>
               </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- STAGE 1.5: Pre-Synthesis Conflict Diagnosis & Resolution -->
+      <section class="stage stage-conflict hidden" id="stageConflict">
+        <div class="roadmap-strip">
+          <div class="roadmap-bar" id="conflictRoadmapBar"></div>
+          <div class="progress-track">
+            <div class="progress-fill" id="conflictProgressFill" style="width: 88%"></div>
+          </div>
+        </div>
+
+        <div class="split-workspace">
+          <div class="workspace-main">
+            <div class="conflict-header">
+              <div class="page-eyebrow">PRE-SYNTHESIS CONFLICT DIAGNOSIS</div>
+              <h2 class="question-title" id="conflictHeading">需求冲突诊断</h2>
+              <p class="question-reason" id="conflictSummary"></p>
+            </div>
+
+            <div class="conflict-clean-box hidden" id="conflictCleanBox">
+              <div class="conflict-clean-title">✓ 未检测到明显的需求冲突或互斥约束</div>
+              <div class="conflict-clean-desc">你的原始需求与各轮已选维度逻辑自洽，可以直接进入最终提示词合成；也可以返回修改或继续深挖细节。</div>
+            </div>
+
+            <div class="conflict-list" id="conflictList"></div>
+
+            <div class="action-bar">
+              <div class="actions-left">
+                <button class="btn btn-ghost" id="conflictBackBtn" type="button">← 返回修改选择</button>
+                <button class="btn btn-ghost" id="reDiagnoseBtn" type="button">↻ 重新诊断</button>
+              </div>
+              <div class="actions-right">
+                <button class="btn btn-secondary hidden" id="skipConflictBtn" type="button">忽略冲突直接生成</button>
+                <button class="btn btn-primary" id="confirmConflictBtn" type="button">确认并生成最终提示词 →</button>
+              </div>
+            </div>
+          </div>
+
+          <aside class="workspace-rail">
+            <div class="rail-section">
+              <div class="rail-header">
+                <span class="section-label">当前需求轮廓</span>
+                <span class="rail-count" id="conflictSpecCount">0 项</span>
+              </div>
+              <div class="rail-origin">
+                <div class="field-caption">原始需求</div>
+                <p id="conflictOriginText"></p>
+              </div>
+            </div>
+
+            <div class="rail-section">
+              <div class="field-caption">已选维度参考</div>
+              <div class="spec-list" id="conflictSpecList"></div>
             </div>
           </aside>
         </div>

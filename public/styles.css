@@ -963,6 +963,124 @@ select:focus {
   color: var(--text-muted);
 }
 
+/* ==================== Stage 1.5: Conflict Diagnosis ==================== */
+
+.conflict-header {
+  margin-bottom: 18px;
+}
+
+.conflict-clean-box {
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  background: var(--success-soft);
+  border: 1px solid var(--success-border);
+  margin-bottom: 18px;
+}
+
+.conflict-clean-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--success);
+  margin-bottom: 4px;
+}
+
+.conflict-clean-desc {
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+
+.conflict-list {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.conflict-block {
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+.conflict-block:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+.conflict-block-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.severity-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  line-height: 19px;
+  border-radius: 4px;
+}
+
+.severity-badge.high {
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  color: var(--danger);
+}
+
+.severity-badge.medium {
+  background: var(--warning-soft);
+  border: 1px solid var(--warning-border);
+  color: var(--warning);
+}
+
+.conflict-block-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.conflict-between {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.conflict-source-tag {
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.conflict-vs {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.conflict-explanation {
+  margin: 0 0 12px;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+
+.resolution-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.resolution-custom-input {
+  font-size: 13px;
+  padding: 7px 10px;
+}
+
 /* ==================== Stage 2: Result Workbench ==================== */
 
 .result-topbar {
