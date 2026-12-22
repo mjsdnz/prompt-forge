@@ -14,7 +14,16 @@ const state = {
   result: null,
   style: 'structured',
   targetLanguage: 'zh',
-  compareOpen: false
+  compareOpen: false,
+  currentHistoryId: null,
+  currentProject: '默认项目',
+  currentRevisions: [],
+  lastChangeNote: '',
+  dirty: false,
+  allHistoryItems: [],
+  allProjects: [],
+  selectedProjectFilter: '__all__',
+  projectSearchQuery: ''
 };
 
 const $ = (id) => document.getElementById(id);
@@ -831,12 +840,152 @@ async function runSynthesize() {
     });
 
     state.result = data;
+    state.currentHistoryId = data.historyId || data.historyItem?.id || null;
+    state.currentProject = data.historyItem?.project || state.currentProject || '默认项目';
+    state.currentRevisions = data.historyItem?.revisions || [];
+    state.lastChangeNote = '';
+    setDirty(false);
     setStage('result');
     renderResultView();
+    refreshProjectsDatalist();
   } catch (err) {
     showToast(err.message, true);
   } finally {
     setLoading(false);
+  }
+}
+
+function setDirty(isDirty) {
+  state.dirty = Boolean(isDirty);
+  $('unsavedBadge').classList.toggle('hidden', !state.dirty);
+  $('savePromptBtn').classList.toggle('btn-save-dirty', state.dirty);
+  $('savePromptBtn').textContent = state.dirty ? '保存修改' : '保存';
+}
+
+function renderRevisions() {
+  const section = $('revisionsSection');
+  const list = $('revisionsList');
+  const revs = state.currentRevisions || [];
+  if (revs.length <= 1) {
+    section.classList.add('hidden');
+    return;
+  }
+  section.classList.remove('hidden');
+  $('revisionsCount').textContent = `${revs.length} 个版本`;
+  list.innerHTML = '';
+
+  for (const rev of [...revs].reverse()) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'revision-item';
+
+    const top = document.createElement('div');
+    top.className = 'revision-item-top';
+    const timeStr = rev.savedAt ? new Date(rev.savedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '';
+    top.innerHTML = `<span class="tabular">v${rev.version}</span><span class="meta-hint tabular">${timeStr}</span>`;
+
+    const note = document.createElement('div');
+    note.className = 'revision-item-note';
+    note.textContent = rev.note || '已保存版本';
+
+    btn.append(top, note);
+    btn.addEventListener('click', () => {
+      $('finalPromptOutput').value = rev.prompt || '';
+      updatePromptStatsAndVars();
+      setDirty(true);
+      state.lastChangeNote = `恢复自 v${rev.version}`;
+      showToast(`已载入 v${rev.version}（点击「保存修改」可保存为最新）`);
+    });
+    list.appendChild(btn);
+  }
+}
+
+async function saveCurrentPrompt({ saveAsNew = false } = {}) {
+  const prompt = $('finalPromptOutput').value.trim();
+  if (!prompt) {
+    showToast('提示词正文为空，无法保存', true);
+    return;
+  }
+  const title = $('resultTitleInput').value.trim() || state.result?.title || '未命名提示词';
+  const project = $('resultProjectInput').value.trim() || '默认项目';
+  const note = state.lastChangeNote || (saveAsNew ? '另存为新提示词' : '手动编辑 / 微调保存');
+
+  try {
+    let data;
+    if (!saveAsNew && state.currentHistoryId) {
+      data = await api(`/api/history/${encodeURIComponent(state.currentHistoryId)}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          title,
+          project,
+          prompt,
+          style: state.style,
+          targetLanguage: state.targetLanguage,
+          summary: state.result?.summary || '',
+          note
+        })
+      });
+    } else {
+      data = await api('/api/history', {
+        method: 'POST',
+        body: JSON.stringify({
+          title,
+          project,
+          prompt,
+          requirement: state.requirement,
+          category: state.category,
+          understanding: state.understanding,
+          answers: state.answers,
+          summary: state.result?.summary || '',
+          highlights: state.result?.highlights || [],
+          usageTips: state.result?.usageTips || [],
+          style: state.style,
+          targetLanguage: state.targetLanguage,
+          providerName: state.result?.meta?.providerName || '',
+          note
+        })
+      });
+    }
+
+    state.currentHistoryId = data.item.id;
+    state.currentProject = data.item.project;
+    state.currentRevisions = data.item.revisions || [];
+    state.allHistoryItems = data.items || [];
+    state.allProjects = data.projects || [];
+    state.lastChangeNote = '';
+    if (state.result) {
+      state.result.title = data.item.title;
+      state.result.prompt = data.item.prompt;
+    }
+    setDirty(false);
+    renderRevisions();
+    renderProjectsDatalist();
+    showToast(saveAsNew ? `已另存到项目「${project}」` : `已保存到项目「${project}」（v${state.currentRevisions.length || 1}）`);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function refreshProjectsDatalist() {
+  try {
+    const data = await api('/api/history');
+    state.allHistoryItems = data.items || [];
+    state.allProjects = data.projects || [];
+    renderProjectsDatalist();
+  } catch {
+    // ignore background fetch error
+  }
+}
+
+function renderProjectsDatalist() {
+  const dl = $('projectDatalist');
+  if (!dl) return;
+  dl.innerHTML = '';
+  const names = new Set(['默认项目', ...(state.allProjects || []).map((p) => p.name)]);
+  for (const name of names) {
+    const opt = document.createElement('option');
+    opt.value = name;
+    dl.appendChild(opt);
   }
 }
 
@@ -882,11 +1031,13 @@ function renderCompareState() {
 
 function renderResultView() {
   if (!state.result) return;
-  $('resultTitle').textContent = state.result.title || '最终提示词';
+  $('resultTitleInput').value = state.result.title || '最终提示词';
+  $('resultProjectInput').value = state.currentProject || '默认项目';
   $('resultSummary').textContent = state.result.summary || '';
   $('finalPromptOutput').value = state.result.prompt || '';
   $('compareOriginText').textContent = state.requirement || '（无原始需求）';
   renderCompareState();
+  renderRevisions();
   updatePromptStatsAndVars();
 
   const meta = state.result.meta;
@@ -942,8 +1093,10 @@ async function applyRefine(instruction) {
     };
     $('finalPromptOutput').value = data.prompt;
     $('customRefineInput').value = '';
+    state.lastChangeNote = data.changeNote || `微调：${instruction.trim().slice(0, 24)}`;
+    setDirty(true);
     updatePromptStatsAndVars();
-    showToast(data.changeNote || '已完成微调');
+    showToast(`${data.changeNote || '已完成微调'} · 可点击「保存修改」入库`);
   } catch (err) {
     showToast(err.message, true);
   } finally {
@@ -967,7 +1120,7 @@ async function copyText(text, successMsg = '已复制到剪贴板') {
   }
 }
 
-// ==================== History ====================
+// ==================== Project Management Drawer ====================
 
 async function openHistoryDrawer() {
   $('historyDrawer').classList.remove('hidden');
@@ -975,29 +1128,107 @@ async function openHistoryDrawer() {
   container.innerHTML = '<div class="empty-muted">加载中...</div>';
   try {
     const data = await api('/api/history');
-    renderHistoryItems(data.items || []);
+    state.allHistoryItems = data.items || [];
+    state.allProjects = data.projects || [];
+    renderProjectsDatalist();
+    renderProjectFilterBar();
+    renderHistoryItems();
   } catch (err) {
     container.innerHTML = `<div class="empty-muted">${err.message}</div>`;
   }
 }
 
-function renderHistoryItems(items) {
+function renderProjectFilterBar() {
+  const bar = $('projectFilterBar');
+  bar.innerHTML = '';
+
+  const allChip = document.createElement('button');
+  allChip.type = 'button';
+  allChip.className = `project-filter-chip${state.selectedProjectFilter === '__all__' ? ' active' : ''}`;
+  allChip.textContent = `全部 (${state.allHistoryItems.length})`;
+  allChip.addEventListener('click', () => {
+    state.selectedProjectFilter = '__all__';
+    renderProjectFilterBar();
+    renderHistoryItems();
+  });
+  bar.appendChild(allChip);
+
+  for (const proj of state.allProjects) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = `project-filter-chip${state.selectedProjectFilter === proj.name ? ' active' : ''}`;
+    chip.textContent = `${proj.name} (${proj.count})`;
+    chip.addEventListener('click', () => {
+      state.selectedProjectFilter = proj.name;
+      renderProjectFilterBar();
+      renderHistoryItems();
+    });
+    bar.appendChild(chip);
+  }
+}
+
+function renderHistoryItems() {
   const container = $('historyList');
   container.innerHTML = '';
-  if (items.length === 0) {
-    container.innerHTML = '<div class="empty-muted">暂无历史记录，完成一次提示词生成后会自动保存在这里。</div>';
+
+  const q = (state.projectSearchQuery || '').trim().toLowerCase();
+  const filtered = (state.allHistoryItems || []).filter((item) => {
+    if (state.selectedProjectFilter !== '__all__' && (item.project || '默认项目') !== state.selectedProjectFilter) {
+      return false;
+    }
+    if (!q) return true;
+    const hay = `${item.title || ''} ${item.project || ''} ${item.requirement || ''} ${item.prompt || ''}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  if (filtered.length === 0) {
+    container.innerHTML = '<div class="empty-muted">暂无匹配的提示词项目记录。</div>';
     return;
   }
 
-  for (const item of items) {
+  for (const item of filtered) {
     const card = document.createElement('div');
     card.className = 'history-item';
+
+    const badges = document.createElement('div');
+    badges.className = 'history-item-badges';
+    const projBadge = document.createElement('span');
+    projBadge.className = 'proj-badge';
+    projBadge.textContent = item.project || '默认项目';
+    badges.appendChild(projBadge);
+
+    const revCount = Array.isArray(item.revisions) && item.revisions.length > 0 ? item.revisions.length : 1;
+    const verBadge = document.createElement('span');
+    verBadge.className = 'ver-badge';
+    verBadge.textContent = `v${revCount}`;
+    badges.appendChild(verBadge);
 
     const top = document.createElement('div');
     top.className = 'history-item-top';
     const title = document.createElement('div');
     title.className = 'history-item-title';
     title.textContent = item.title || '未命名提示词';
+
+    const actions = document.createElement('div');
+    actions.className = 'history-item-actions';
+
+    const pinBtn = document.createElement('button');
+    pinBtn.type = 'button';
+    pinBtn.className = `pin-btn${item.pinned ? ' pinned' : ''}`;
+    pinBtn.title = item.pinned ? '取消置顶' : '置顶';
+    pinBtn.textContent = item.pinned ? '★' : '☆';
+    pinBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const res = await api(`/api/history/${encodeURIComponent(item.id)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ pinned: !item.pinned })
+      });
+      state.allHistoryItems = res.items || [];
+      state.allProjects = res.projects || [];
+      renderProjectFilterBar();
+      renderHistoryItems();
+    });
+
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
     delBtn.className = 'btn btn-ghost btn-sm';
@@ -1005,9 +1236,17 @@ function renderHistoryItems(items) {
     delBtn.addEventListener('click', async (e) => {
       e.stopPropagation();
       const res = await api(`/api/history/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
-      renderHistoryItems(res.items || []);
+      state.allHistoryItems = res.items || [];
+      state.allProjects = res.projects || [];
+      if (state.currentHistoryId === item.id) {
+        state.currentHistoryId = null;
+      }
+      renderProjectFilterBar();
+      renderHistoryItems();
     });
-    top.append(title, delBtn);
+
+    actions.append(pinBtn, delBtn);
+    top.append(title, actions);
 
     const req = document.createElement('div');
     req.className = 'history-item-req';
@@ -1015,23 +1254,31 @@ function renderHistoryItems(items) {
 
     const meta = document.createElement('div');
     meta.className = 'history-item-meta';
-    const timeStr = item.createdAt ? new Date(item.createdAt).toLocaleString('zh-CN') : '';
-    meta.innerHTML = `<span>${item.providerName || ''}</span><span>${timeStr}</span>`;
+    const timeStr = (item.updatedAt || item.createdAt)
+      ? new Date(item.updatedAt || item.createdAt).toLocaleString('zh-CN')
+      : '';
+    meta.innerHTML = `<span>${item.providerName || ''}</span><span class="tabular">${timeStr}</span>`;
 
-    card.append(top, req, meta);
+    card.append(badges, top, req, meta);
     card.addEventListener('click', () => {
       state.requirement = item.requirement || '';
       state.category = item.category || 'general';
+      state.understanding = item.understanding || '';
       state.answers = item.answers || [];
       state.style = item.style || 'structured';
       state.targetLanguage = item.targetLanguage || 'zh';
+      state.currentHistoryId = item.id;
+      state.currentProject = item.project || '默认项目';
+      state.currentRevisions = item.revisions || [];
+      state.lastChangeNote = '';
       state.result = {
         title: item.title,
         prompt: item.prompt,
-        summary: '从历史记录恢复',
-        highlights: [],
-        usageTips: []
+        summary: item.summary || `来自项目「${item.project || '默认项目'}」`,
+        highlights: item.highlights || [],
+        usageTips: item.usageTips || []
       };
+      setDirty(false);
       $('historyDrawer').classList.add('hidden');
       setStage('result');
       renderResultView();
@@ -1059,6 +1306,12 @@ function bindEvents() {
   document.addEventListener('keydown', (e) => {
     if (!$('providerModal').classList.contains('hidden') || !$('loadingOverlay').classList.contains('hidden')) {
       if (e.key === 'Escape') closeProviderModal();
+      return;
+    }
+
+    if (state.stage === 'result' && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      saveCurrentPrompt({ saveAsNew: false });
       return;
     }
 
@@ -1138,7 +1391,14 @@ function bindEvents() {
     runSynthesize();
   });
 
-  $('finalPromptOutput').addEventListener('input', updatePromptStatsAndVars);
+  $('finalPromptOutput').addEventListener('input', () => {
+    updatePromptStatsAndVars();
+    setDirty(true);
+  });
+  $('resultTitleInput').addEventListener('input', () => setDirty(true));
+  $('resultProjectInput').addEventListener('input', () => setDirty(true));
+  $('savePromptBtn').addEventListener('click', () => saveCurrentPrompt({ saveAsNew: false }));
+  $('saveAsPromptBtn').addEventListener('click', () => saveCurrentPrompt({ saveAsNew: true }));
   $('copyPromptBtn').addEventListener('click', () => copyText($('finalPromptOutput').value));
 
   $('copyFilledVarsBtn').addEventListener('click', () => {
@@ -1156,8 +1416,9 @@ function bindEvents() {
   $('exportMdBtn').addEventListener('click', () => {
     const text = $('finalPromptOutput').value;
     if (!text) return;
-    const title = (state.result?.title || 'prompt').replace(/[\\/:*?"<>|]/g, '_');
-    const blob = new Blob([`# ${state.result?.title || '提示词'}\n\n${text}\n`], {
+    const rawTitle = $('resultTitleInput').value.trim() || state.result?.title || 'prompt';
+    const title = rawTitle.replace(/[\\/:*?"<>|]/g, '_');
+    const blob = new Blob([`# ${rawTitle}\n\n${text}\n`], {
       type: 'text/markdown;charset=utf-8'
     });
     const url = URL.createObjectURL(blob);
@@ -1236,14 +1497,19 @@ function bindEvents() {
   $('deleteProviderBtn').addEventListener('click', handleDeleteProvider);
   $('copyCliCmdBtn').addEventListener('click', () => copyText($('cliPreviewCmd').textContent, '已复制统一 CLI 命令'));
 
-  // History drawer
+  // Project Management drawer
   $('openHistoryBtn').addEventListener('click', openHistoryDrawer);
   $('closeHistoryDrawer').addEventListener('click', () => $('historyDrawer').classList.add('hidden'));
   $('historyDrawer').addEventListener('click', (e) => {
     if (e.target === $('historyDrawer')) $('historyDrawer').classList.add('hidden');
+  });
+  $('projectSearchInput').addEventListener('input', (e) => {
+    state.projectSearchQuery = e.target.value;
+    renderHistoryItems();
   });
 }
 
 initTheme();
 bindEvents();
 loadProviders().catch((err) => showToast(err.message, true));
+refreshProjectsDatalist();

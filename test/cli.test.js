@@ -179,7 +179,7 @@ if (text.includes('请只回复：OK') || text.includes('请只回复两个字�
     assert.ok(synthRes.prompt.includes('HTML5 Canvas'));
     assert.ok(synthRes.historyId);
 
-    // Refine prompt
+    // Refine prompt & save updated version to project management
     const refineRes = await fetch(`${base}/api/session/refine`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -192,10 +192,42 @@ if (text.includes('请只回复：OK') || text.includes('请只回复两个字�
     assert.equal(refineRes.ok, true);
     assert.ok(refineRes.prompt.includes('精简提示词'));
 
-    // Check history persisted
+    // Save refined prompt back to project item -> creates revision v2
+    const updateRes = await fetch(`${base}/api/history/${encodeURIComponent(synthRes.historyId)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: '霓虹贪吃蛇精简版',
+        project: '游戏开发',
+        prompt: refineRes.prompt,
+        pinned: true,
+        note: refineRes.changeNote
+      })
+    }).then((r) => r.json());
+    assert.equal(updateRes.ok, true);
+    assert.equal(updateRes.item.project, '游戏开发');
+    assert.equal(updateRes.item.pinned, true);
+    assert.equal(updateRes.item.revisions.length, 2);
+
+    // Save-as a brand new entry in another project
+    const saveAsRes = await fetch(`${base}/api/history`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: '贪吃蛇副本',
+        project: '实验归档',
+        prompt: refineRes.prompt
+      })
+    }).then((r) => r.json());
+    assert.equal(saveAsRes.ok, true);
+
+    // Check project list & history persisted
     const histRes = await fetch(`${base}/api/history`).then((r) => r.json());
     assert.equal(histRes.ok, true);
-    assert.equal(histRes.items.length, 1);
+    assert.equal(histRes.items.length, 2);
+    assert.equal(histRes.items[0].id, synthRes.historyId, 'pinned item should sort first');
+    assert.ok(histRes.projects.some((p) => p.name === '游戏开发' && p.count === 1));
+    assert.ok(histRes.projects.some((p) => p.name === '实验归档' && p.count === 1));
   } finally {
     server.close();
     fs.rmSync(dataDir, { recursive: true, force: true });

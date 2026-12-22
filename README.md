@@ -36,13 +36,21 @@ npm start
 npm run start:open
 ```
 
-## 打包便携版
+## 打包免 Node.js 独立版
 
 ```bash
+# 默认打包独立版（内置 runtime/node.exe，不依赖目标电脑安装 Node.js）
 npm run build
+
+# 如仅需轻量代码包（不内置 node.exe）
+node scripts/package.mjs --no-runtime
 ```
 
-会在 `dist/` 目录生成免安装便携目录与 `prompt-forge-v1.0.0-portable.zip`（已内置 `node_modules`，自动排除本地 `data/` 中的 API Key 和历史记录），解压后直接双击 `start.bat` 即可运行。
+打包后根目录极其清爽：
+- `start.bat` / `guide.bat` / `start.sh`（自动优先使用内置 `runtime/node.exe`）
+- `runtime/`（内置独立 Node.js 运行时）
+- `app/`（应用代码与 `node_modules`）
+- `data/`（运行时自动生成，本地 AES-256-GCM 加密存储密钥与项目记录）
 
 打开浏览器访问 `http://127.0.0.1:3456`，点击右上角的 **AI 接入设置** 填写任意预置 API 的 Key（或直接切换到已安装的本地 CLI），点击 **测试连通性** 通过即可开始使用。
 

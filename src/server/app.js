@@ -10,7 +10,9 @@ import {
   resetPreset,
   sanitizeProviderForClient,
   listHistory,
+  listProjects,
   addHistory,
+  updateHistory,
   deleteHistory,
   getSecurityStatus,
   getAppVersion
@@ -164,16 +166,21 @@ export function createApp() {
     try {
       const data = await synthesizePrompt(req.body || {});
       const historyItem = addHistory({
+        project: req.body?.project || '默认项目',
         title: data.title,
         requirement: req.body?.requirement || '',
         category: req.body?.category || 'general',
+        understanding: req.body?.understanding || '',
         answers: req.body?.answers || [],
         prompt: data.prompt,
+        summary: data.summary || '',
+        highlights: data.highlights || [],
+        usageTips: data.usageTips || [],
         style: data.style,
         targetLanguage: data.targetLanguage,
         providerName: data.meta?.providerName || ''
       });
-      res.json({ ok: true, ...data, historyId: historyItem.id });
+      res.json({ ok: true, ...data, historyId: historyItem.id, historyItem });
     } catch (err) {
       res.status(400).json({ ok: false, error: err.message });
     }
@@ -182,20 +189,50 @@ export function createApp() {
   app.post('/api/session/refine', async (req, res) => {
     try {
       const data = await refinePrompt(req.body || {});
-      res.json({ ok: true, ...data });
+      let savedItem = null;
+      if (req.body?.autoSave && req.body?.historyId) {
+        try {
+          const updated = updateHistory(req.body.historyId, {
+            prompt: data.prompt,
+            note: data.changeNote || req.body?.instruction || '微调保存'
+          });
+          savedItem = updated.item;
+        } catch {
+          // ignore if history item was deleted
+        }
+      }
+      res.json({ ok: true, ...data, historyItem: savedItem });
     } catch (err) {
       res.status(400).json({ ok: false, error: err.message });
     }
   });
 
-  // --- History ---
+  // --- Project & Prompt History Management ---
   app.get('/api/history', (_req, res) => {
-    res.json({ ok: true, items: listHistory() });
+    res.json({ ok: true, items: listHistory(), projects: listProjects() });
+  });
+
+  app.post('/api/history', (req, res) => {
+    try {
+      const item = addHistory(req.body || {});
+      res.json({ ok: true, item, items: listHistory(), projects: listProjects() });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.put('/api/history/:id', (req, res) => {
+    try {
+      const { item, items } = updateHistory(req.params.id, req.body || {});
+      res.json({ ok: true, item, items, projects: listProjects() });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message });
+    }
   });
 
   app.delete('/api/history/:id', (req, res) => {
     const items = deleteHistory(req.params.id);
-    res.json({ ok: true, items });
+    res.json({ ok: true, items, projects: listProjects() });
   });
 
   return app;

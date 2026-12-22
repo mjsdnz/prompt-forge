@@ -976,11 +976,140 @@ select:focus {
   flex-wrap: wrap;
 }
 
-.result-heading h2 {
-  margin: 0 0 4px;
-  font-size: 22px;
+.result-heading {
+  flex: 1;
+  min-width: 280px;
+}
+
+.result-eyebrow-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.result-eyebrow-row .page-eyebrow {
+  margin-bottom: 0;
+}
+
+.save-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: var(--warning-soft);
+  border: 1px solid var(--warning-border);
+  color: var(--warning);
+}
+
+.result-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.result-title-input {
+  flex: 1;
+  min-width: 220px;
+  max-width: 520px;
+  font-size: 20px;
   font-weight: 650;
   letter-spacing: -0.02em;
+  padding: 4px 8px;
+  margin-left: -8px;
+  background: transparent;
+  border-color: transparent;
+}
+
+.result-title-input:hover {
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+.result-title-input:focus {
+  border-color: var(--accent);
+  background: var(--surface-elevated);
+}
+
+.project-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 2px 4px 2px 9px;
+}
+
+.project-picker-label {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.project-picker-input {
+  width: 132px;
+  padding: 3px 6px;
+  font-size: 12.5px;
+  border: none;
+  background: transparent;
+}
+
+.project-picker-input:focus {
+  box-shadow: none;
+}
+
+.btn-save-dirty {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.btn-save-dirty:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.revisions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.revision-item {
+  width: 100%;
+  text-align: left;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.revision-item:hover {
+  background: var(--surface);
+  border-color: var(--border-strong);
+}
+
+.revision-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.revision-item-note {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .result-summary {
@@ -1571,9 +1700,9 @@ select:focus {
   flex-wrap: wrap;
 }
 
-/* History Drawer */
+/* Project Management Drawer */
 .drawer {
-  width: 390px;
+  width: 440px;
   max-width: 94vw;
   height: 100vh;
   background: var(--surface-elevated);
@@ -1581,6 +1710,95 @@ select:focus {
   display: flex;
   flex-direction: column;
   box-shadow: var(--shadow-popover);
+}
+
+.drawer-controls {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.project-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.project-filter-chip {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.project-filter-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.project-filter-chip.active {
+  background: var(--primary-bg);
+  border-color: var(--primary-bg);
+  color: var(--primary-fg);
+  font-weight: 600;
+}
+
+.history-item-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  flex-wrap: wrap;
+}
+
+.proj-badge {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 0 6px;
+  line-height: 18px;
+  border-radius: 4px;
+}
+
+.ver-badge {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 0 6px;
+  line-height: 18px;
+  border-radius: 4px;
+}
+
+.history-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.pin-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 13px;
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+
+.pin-btn:hover,
+.pin-btn.pinned {
+  color: var(--warning);
 }
 
 .drawer-body {

@@ -308,32 +308,145 @@ export function resetPreset(id) {
   return preset;
 }
 
+function normalizeHistoryItem(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const createdAt = raw.createdAt || new Date().toISOString();
+  return {
+    id: raw.id || `hist-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    project: String(raw.project || '默认项目').trim() || '默认项目',
+    title: String(raw.title || '未命名提示词').trim() || '未命名提示词',
+    tags: Array.isArray(raw.tags) ? raw.tags.map((t) => String(t).trim()).filter(Boolean) : [],
+    requirement: String(raw.requirement || ''),
+    category: String(raw.category || 'general'),
+    understanding: String(raw.understanding || ''),
+    answers: Array.isArray(raw.answers) ? raw.answers : [],
+    prompt: String(raw.prompt || ''),
+    summary: String(raw.summary || ''),
+    highlights: Array.isArray(raw.highlights) ? raw.highlights : [],
+    usageTips: Array.isArray(raw.usageTips) ? raw.usageTips : [],
+    style: String(raw.style || 'structured'),
+    targetLanguage: String(raw.targetLanguage || 'zh'),
+    providerName: String(raw.providerName || ''),
+    pinned: Boolean(raw.pinned),
+    revisions: Array.isArray(raw.revisions) ? raw.revisions : [],
+    createdAt,
+    updatedAt: raw.updatedAt || createdAt
+  };
+}
+
+function saveHistoryList(items) {
+  const sorted = [...items].sort((a, b) => {
+    if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+    return String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt));
+  });
+  const trimmed = sorted.slice(0, 200);
+  fs.writeFileSync(getHistoryPath(), JSON.stringify(trimmed, null, 2), 'utf8');
+  return trimmed;
+}
+
 export function listHistory() {
   const filePath = getHistoryPath();
   if (!fs.existsSync(filePath)) return [];
   try {
     const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map(normalizeHistoryItem)
+      .filter(Boolean)
+      .sort((a, b) => {
+        if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+        return String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt));
+      });
   } catch {
     return [];
   }
 }
 
+export function listProjects() {
+  const items = listHistory();
+  const counts = new Map();
+  counts.set('默认项目', 0);
+  for (const item of items) {
+    const name = item.project || '默认项目';
+    counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  return Array.from(counts.entries()).map(([name, count]) => ({ name, count }));
+}
+
 export function addHistory(entry) {
   const history = listHistory();
-  const item = {
+  const now = new Date().toISOString();
+  const item = normalizeHistoryItem({
+    ...entry,
     id: `hist-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-    createdAt: new Date().toISOString(),
-    ...entry
-  };
+    createdAt: now,
+    updatedAt: now,
+    revisions: [
+      {
+        version: 1,
+        prompt: String(entry?.prompt || ''),
+        note: entry?.note || '初始生成',
+        savedAt: now
+      }
+    ]
+  });
   history.unshift(item);
-  const trimmed = history.slice(0, 50);
-  fs.writeFileSync(getHistoryPath(), JSON.stringify(trimmed, null, 2), 'utf8');
+  saveHistoryList(history);
   return item;
+}
+
+export function updateHistory(id, patch = {}) {
+  const history = listHistory();
+  const idx = history.findIndex((item) => item.id === id);
+  if (idx < 0) {
+    throw new Error(`未找到指定的提示词记录: ${id}`);
+  }
+
+  const current = history[idx];
+  const now = new Date().toISOString();
+  const nextPrompt = patch.prompt !== undefined ? String(patch.prompt) : current.prompt;
+  const revisions = Array.isArray(current.revisions) ? [...current.revisions] : [];
+
+  // Ensure initial revision exists for legacy items
+  if (revisions.length === 0 && current.prompt) {
+    revisions.push({
+      version: 1,
+      prompt: current.prompt,
+      note: '初始版本',
+      savedAt: current.createdAt || now
+    });
+  }
+
+  // Record a new revision whenever prompt text actually changed
+  if (patch.prompt !== undefined && nextPrompt.trim() && nextPrompt !== current.prompt) {
+    revisions.push({
+      version: revisions.length + 1,
+      prompt: nextPrompt,
+      note: String(patch.note || '手动编辑 / 微调保存').trim(),
+      savedAt: now
+    });
+  }
+
+  const updated = normalizeHistoryItem({
+    ...current,
+    ...(patch.title !== undefined ? { title: String(patch.title).trim() || current.title } : {}),
+    ...(patch.project !== undefined ? { project: String(patch.project).trim() || '默认项目' } : {}),
+    ...(patch.tags !== undefined ? { tags: Array.isArray(patch.tags) ? patch.tags : current.tags } : {}),
+    ...(patch.pinned !== undefined ? { pinned: Boolean(patch.pinned) } : {}),
+    ...(patch.style !== undefined ? { style: String(patch.style) } : {}),
+    ...(patch.targetLanguage !== undefined ? { targetLanguage: String(patch.targetLanguage) } : {}),
+    ...(patch.summary !== undefined ? { summary: String(patch.summary) } : {}),
+    prompt: nextPrompt,
+    revisions: revisions.slice(-20),
+    updatedAt: now
+  });
+
+  history[idx] = updated;
+  const savedList = saveHistoryList(history);
+  return { item: updated, items: savedList };
 }
 
 export function deleteHistory(id) {
   const history = listHistory().filter((item) => item.id !== id);
-  fs.writeFileSync(getHistoryPath(), JSON.stringify(history, null, 2), 'utf8');
-  return history;
+  return saveHistoryList(history);
 }
