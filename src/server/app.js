@@ -13,6 +13,7 @@ import {
   addHistory,
   deleteHistory
 } from '../config/store.js';
+import { clearDetectionCache } from '../config/detect.js';
 import { invokeUnifiedCli, testProviderViaCli } from '../cli/client.js';
 import {
   startSession,
@@ -43,8 +44,11 @@ export function createApp() {
     }
   });
 
-  app.get('/api/providers/detect', (_req, res) => {
+  app.get('/api/providers/detect', (req, res) => {
     try {
+      if (req.query?.refresh === '1') {
+        clearDetectionCache();
+      }
       const data = getProviders({ sanitize: true });
       const readyProviders = data.providers.filter((p) => p.ready);
       const detectedClis = readyProviders.filter((p) => p.type === 'local-cli');

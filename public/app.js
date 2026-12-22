@@ -86,8 +86,8 @@ function isProviderReady(p) {
   return Boolean(p.hasApiKey || p.hasEnvKey || p.requireApiKey === false);
 }
 
-async function loadProviders() {
-  const data = await api('/api/providers/detect');
+async function loadProviders(refresh = false) {
+  const data = await api(refresh ? '/api/providers/detect?refresh=1' : '/api/providers/detect');
   state.providers = data.providers || [];
   state.activeProviderId = data.activeProviderId || '';
   renderActiveProviderPill();
@@ -95,6 +95,9 @@ async function loadProviders() {
   if (!$('providerModal').classList.contains('hidden')) {
     renderDetectedBar();
     renderProviderList();
+    if (state.editingProviderId) {
+      selectProviderForEdit(state.editingProviderId);
+    }
   }
 }
 
@@ -295,10 +298,14 @@ function selectProviderForEdit(id) {
     pathBox.classList.remove('hidden');
     if (p.detectedPath) {
       pathBox.classList.remove('missing');
-      pathBox.textContent = `✓ 本机已自动探测到可执行文件：${p.detectedPath}`;
+      const sourceNote =
+        p.detectedSource && p.detectedSource !== 'path' && p.detectedSource !== 'direct'
+          ? '（非 PATH 目录自动发现，可直接启动）'
+          : '';
+      pathBox.textContent = `✓ 已自动探测到可执行文件${sourceNote}：${p.detectedPath}`;
     } else {
       pathBox.classList.add('missing');
-      pathBox.textContent = `⚠ 未在系统 PATH 中找到 "${p.command}"，若已安装请填写完整路径。`;
+      pathBox.textContent = `⚠ 未在 PATH 及常见 Windows 应用安装目录找到 "${p.command}"，若已安装请填写完整路径。`;
     }
   } else {
     pathBox.classList.add('hidden');
@@ -1172,8 +1179,8 @@ function bindEvents() {
   $('openProviderBtn').addEventListener('click', openProviderModal);
   $('closeProviderModal').addEventListener('click', closeProviderModal);
   $('rescanProvidersBtn').addEventListener('click', async () => {
-    await loadProviders();
-    showToast('已重新探测本机 CLI 与环境变量');
+    await loadProviders(true);
+    showToast('已重新扫描 PATH、Windows 应用安装目录与环境变量');
   });
   $('providerModal').addEventListener('click', (e) => {
     if (e.target === $('providerModal')) closeProviderModal();

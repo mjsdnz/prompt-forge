@@ -91,7 +91,8 @@ export function sanitizeProviderForClient(provider) {
     hasEnvKey: Boolean(envKey),
     ready: availability.ready,
     statusText: availability.statusText,
-    detectedPath: availability.detectedPath
+    detectedPath: availability.detectedPath,
+    detectedSource: availability.detectedSource
   };
 }
 

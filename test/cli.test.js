@@ -255,3 +255,66 @@ test('OpenAI-compatible adapter works through Unified CLI against mock HTTP endp
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test('Auto-detects and executes non-PATH CLI inside Windows app install directory', async () => {
+  const tempRoot = makeTempDir();
+  const dataDir = path.join(tempRoot, 'data');
+  const fakeAppRoot = path.join(tempRoot, 'FakePrograms');
+  const appBinDir = path.join(fakeAppRoot, 'MyCodexApp', 'resources', 'bin');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(appBinDir, { recursive: true });
+
+  const isWin = process.platform === 'win32';
+  const cliName = 'mycodex';
+  const cliFile = path.join(appBinDir, isWin ? `${cliName}.cmd` : cliName);
+  fs.writeFileSync(
+    cliFile,
+    isWin ? '@echo off\r\necho OK\r\n' : '#!/usr/bin/env sh\necho OK\n',
+    'utf8'
+  );
+  if (!isWin) fs.chmodSync(cliFile, 0o755);
+
+  const env = {
+    ...process.env,
+    PROMPT_FORGE_DATA_DIR: dataDir,
+    ...(isWin ? { PROMPT_FORGE_WIN_APP_ROOTS: fakeAppRoot } : { PATH: `${appBinDir}:${process.env.PATH}` })
+  };
+
+  try {
+    const customCli = {
+      id: 'non-path-cli',
+      name: 'Non-PATH App CLI',
+      type: 'local-cli',
+      command: cliName,
+      args: ['exec', '{{full_prompt}}'],
+      inputMode: 'args'
+    };
+
+    await execFileAsync(
+      process.execPath,
+      [CLI_ENTRY, 'providers', 'add', '--json', JSON.stringify(customCli)],
+      { env }
+    );
+
+    const listRes = await execFileAsync(
+      process.execPath,
+      [CLI_ENTRY, 'providers', 'list', '--json'],
+      { env }
+    );
+    const listJson = JSON.parse(listRes.stdout);
+    const found = listJson.providers.find((p) => p.id === 'non-path-cli');
+    assert.equal(found.ready, true);
+    assert.equal(found.detectedPath, cliFile);
+
+    const testRes = await execFileAsync(
+      process.execPath,
+      [CLI_ENTRY, 'test', '--provider', 'non-path-cli'],
+      { env }
+    );
+    const testJson = JSON.parse(testRes.stdout);
+    assert.equal(testJson.ok, true);
+    assert.equal(testJson.content, 'OK');
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+});

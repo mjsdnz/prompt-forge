@@ -1,4 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { resolveExecutable } from '../../config/detect.js';
 
 function buildFullPrompt(request) {
   const parts = [];
@@ -22,6 +25,26 @@ function interpolateArg(arg, vars) {
     .replaceAll('{{prompt}}', vars.prompt)
     .replaceAll('{{system}}', vars.system)
     .replaceAll('{{model}}', vars.model);
+}
+
+/**
+ * Unwraps standard npm `.cmd` shims on Windows so we can invoke `node <script.js>`
+ * directly with `shell: false` (avoiding cmd.exe multiline argument corruption).
+ */
+function unwrapNpmCmdShim(cmdFilePath) {
+  try {
+    const content = fs.readFileSync(cmdFilePath, 'utf8');
+    // Match `"%dp0%\node_modules\..."` or `"%~dp0\node_modules\..."`
+    const match = content.match(/"%(?:~)?dp0%\\(node_modules\\[^"]+\.(?:m?js|cjs))"/i);
+    if (!match) return null;
+    const scriptPath = path.resolve(path.dirname(cmdFilePath), match[1]);
+    if (fs.existsSync(scriptPath)) {
+      return { command: process.execPath, prefixArgs: [scriptPath] };
+    }
+  } catch {
+    // ignore and fall back to normal execution
+  }
+  return null;
 }
 
 function spawnOnce(command, args, stdinText, timeoutMs, useShell) {
@@ -88,27 +111,39 @@ export async function callLocalCli(provider, request) {
     model: request.model || provider.model || ''
   };
 
-  const args = (Array.isArray(provider.args) ? provider.args : []).map((a) =>
+  const rawArgs = (Array.isArray(provider.args) ? provider.args : []).map((a) =>
     interpolateArg(a, vars)
   );
   const inputMode = provider.inputMode === 'args' ? 'args' : 'stdin';
   const stdinText = inputMode === 'stdin' ? fullPrompt : null;
   const timeoutMs = request.timeoutMs || provider.timeoutMs || 120000;
 
+  // Automatically resolve executables in PATH OR Windows app install directories / AppX / IDE extensions
+  const resolved = resolveExecutable(provider.command);
+  let execCommand = resolved ? resolved.path : provider.command;
+  let execArgs = rawArgs;
+  let useShell = false;
+
+  if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(execCommand)) {
+    const unwrapped = unwrapNpmCmdShim(execCommand);
+    if (unwrapped) {
+      execCommand = unwrapped.command;
+      execArgs = [...unwrapped.prefixArgs, ...rawArgs];
+      useShell = false;
+    } else {
+      execArgs = ['/d', '/c', execCommand, ...rawArgs];
+      execCommand = 'cmd.exe';
+      useShell = false;
+    }
+  }
+
   let result;
   try {
-    result = await spawnOnce(provider.command, args, stdinText, timeoutMs, false);
+    result = await spawnOnce(execCommand, execArgs, stdinText, timeoutMs, useShell);
   } catch (err) {
-    // On Windows, npm/global CLI shims are often .cmd files
-    if (process.platform === 'win32' && err.code === 'ENOENT' && !/\.(exe|cmd|bat)$/i.test(provider.command)) {
-      try {
-        result = await spawnOnce(`${provider.command}.cmd`, args, stdinText, timeoutMs, true);
-      } catch (retryErr) {
-        throw new Error(`无法启动本地命令 "${provider.command}": ${retryErr.message}（请确认已安装并在 PATH 中）`);
-      }
-    } else {
-      throw new Error(`无法启动本地命令 "${provider.command}": ${err.message}`);
-    }
+    throw new Error(
+      `无法启动本地命令 "${provider.command}"${resolved ? ` (${resolved.path})` : ''}: ${err.message}`
+    );
   }
 
   if (result.code !== 0) {
