@@ -1,0 +1,1208 @@
+const state = {
+  providers: [],
+  activeProviderId: '',
+  editingProviderId: null,
+  stage: 'start', // 'start' | 'guide' | 'result'
+  category: 'auto',
+  requirement: '',
+  understanding: '',
+  roadmap: [],
+  stepHistory: [],
+  answers: [],
+  currentStepIndex: 0,
+  currentSelected: new Set(),
+  result: null,
+  style: 'structured',
+  targetLanguage: 'zh',
+  compareOpen: false
+};
+
+const $ = (id) => document.getElementById(id);
+
+let toastTimer = null;
+function showToast(msg, isError = false) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.toggle('error', isError);
+  el.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+}
+
+let loadingInterval = null;
+function setLoading(visible, text = '正在通过统一 CLI 调用 AI...') {
+  $('loadingText').textContent = text;
+  $('loadingOverlay').classList.toggle('hidden', !visible);
+  clearInterval(loadingInterval);
+  if (visible) {
+    const started = Date.now();
+    $('loadingTimer').textContent = '已用时 0.0s';
+    loadingInterval = setInterval(() => {
+      const sec = ((Date.now() - started) / 1000).toFixed(1);
+      $('loadingTimer').textContent = `已用时 ${sec}s`;
+    }, 100);
+  }
+}
+
+async function api(url, options = {}) {
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    ...options
+  });
+  const data = await res.json().catch(() => ({ ok: false, error: '服务器返回异常' }));
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || `请求失败 (${res.status})`);
+  }
+  return data;
+}
+
+function setStage(stage) {
+  state.stage = stage;
+  $('stageStart').classList.toggle('hidden', stage !== 'start');
+  $('stageGuide').classList.toggle('hidden', stage !== 'guide');
+  $('stageResult').classList.toggle('hidden', stage !== 'result');
+}
+
+// ==================== Theme ====================
+
+function initTheme() {
+  const saved = localStorage.getItem('pf-theme') || 'dark';
+  applyTheme(saved);
+}
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  localStorage.setItem('pf-theme', theme);
+  $('themeToggleBtn').textContent = theme === 'dark' ? '☀' : '☾';
+  $('themeToggleBtn').title = theme === 'dark' ? '切换到浅色主题' : '切换到深色主题';
+}
+
+// ==================== Providers & Smart Onboarding ====================
+
+function isProviderReady(p) {
+  if (!p) return false;
+  if (typeof p.ready === 'boolean') return p.ready;
+  if (p.type === 'local-cli') return Boolean(p.command);
+  return Boolean(p.hasApiKey || p.hasEnvKey || p.requireApiKey === false);
+}
+
+async function loadProviders() {
+  const data = await api('/api/providers/detect');
+  state.providers = data.providers || [];
+  state.activeProviderId = data.activeProviderId || '';
+  renderActiveProviderPill();
+  renderOnboardingBanner();
+  if (!$('providerModal').classList.contains('hidden')) {
+    renderDetectedBar();
+    renderProviderList();
+  }
+}
+
+function renderActiveProviderPill() {
+  const active = state.providers.find((p) => p.id === state.activeProviderId);
+  if (!active) {
+    $('activeProviderLabel').textContent = '未选择 AI 接入';
+    $('activeProviderType').textContent = '设置';
+    $('activeProviderDot').classList.remove('ready');
+    return;
+  }
+  $('activeProviderLabel').textContent = active.name;
+  $('activeProviderType').textContent = active.type === 'local-cli' ? 'CLI' : 'API';
+  $('activeProviderDot').classList.toggle('ready', isProviderReady(active));
+}
+
+function renderOnboardingBanner() {
+  const banner = $('onboardingBanner');
+  const active = state.providers.find((p) => p.id === state.activeProviderId);
+  if (isProviderReady(active)) {
+    banner.classList.add('hidden');
+    return;
+  }
+
+  const readyList = state.providers.filter((p) => isProviderReady(p));
+  const actionsEl = $('onboardingActions');
+  actionsEl.innerHTML = '';
+
+  if (readyList.length > 0) {
+    banner.classList.add('has-detected');
+    const cliFirst = readyList.filter((p) => p.type === 'local-cli');
+    const topPick = cliFirst[0] || readyList[0];
+    $('onboardingTitle').textContent = `已自动检测到 ${readyList.length} 个立即可用的 AI 接入`;
+    $('onboardingDesc').textContent = `当前默认「${active?.name || '未设置'}」尚未填写 Key，可直接一键切换到本机已就绪的「${topPick.name}」开始使用。`;
+
+    for (const p of readyList.slice(0, 3)) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = p.id === topPick.id ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+      btn.textContent = `⚡ 一键使用 ${p.name}`;
+      btn.addEventListener('click', () => quickSwitchProvider(p.id));
+      actionsEl.appendChild(btn);
+    }
+  } else {
+    banner.classList.remove('has-detected');
+    $('onboardingTitle').textContent = `当前「${active?.name || 'AI 接入'}」待配置`;
+    $('onboardingDesc').textContent = '填写任意预置 API Key（如 DeepSeek / OpenAI / Gemini），或配置本机 CLI 即可开始使用。';
+  }
+
+  const cfgBtn = document.createElement('button');
+  cfgBtn.type = 'button';
+  cfgBtn.className = 'btn btn-secondary btn-sm';
+  cfgBtn.textContent = '打开接入设置';
+  cfgBtn.addEventListener('click', openProviderModal);
+  actionsEl.appendChild(cfgBtn);
+
+  banner.classList.remove('hidden');
+}
+
+async function quickSwitchProvider(id) {
+  try {
+    await api('/api/providers/active', {
+      method: 'PUT',
+      body: JSON.stringify({ id })
+    });
+    await loadProviders();
+    const chosen = state.providers.find((p) => p.id === id);
+    showToast(`已切换为：${chosen?.name || id}`);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+function renderDetectedBar() {
+  const bar = $('detectedBar');
+  const ready = state.providers.filter((p) => isProviderReady(p));
+  bar.innerHTML = '';
+
+  const label = document.createElement('span');
+  label.textContent = ready.length > 0 ? '本机已就绪（点击一键切换）：' : '暂未检测到本机 CLI 或环境变量，请在下方填写任意 API Key：';
+  bar.appendChild(label);
+
+  for (const p of ready) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'ready-chip';
+    chip.textContent = p.id === state.activeProviderId ? `✓ ${p.name}（当前）` : `⚡ ${p.name}`;
+    chip.addEventListener('click', async () => {
+      await quickSwitchProvider(p.id);
+      selectProviderForEdit(p.id);
+    });
+    bar.appendChild(chip);
+  }
+}
+
+function openProviderModal() {
+  $('providerModal').classList.remove('hidden');
+  renderDetectedBar();
+  renderProviderList();
+  const initialId = state.editingProviderId || state.activeProviderId || state.providers[0]?.id;
+  if (initialId) {
+    selectProviderForEdit(initialId);
+  }
+}
+
+function closeProviderModal() {
+  $('providerModal').classList.add('hidden');
+}
+
+function renderProviderList() {
+  const container = $('providerList');
+  container.innerHTML = '';
+
+  const cliProviders = state.providers.filter((p) => p.type === 'local-cli');
+  const apiProviders = state.providers.filter((p) => p.type !== 'local-cli');
+
+  const renderGroup = (title, list) => {
+    if (list.length === 0) return;
+    const h = document.createElement('div');
+    h.className = 'provider-group-title';
+    h.textContent = title;
+    container.appendChild(h);
+
+    for (const p of list) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `provider-item${state.editingProviderId === p.id ? ' selected' : ''}`;
+
+      const top = document.createElement('div');
+      top.className = 'provider-item-top';
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = p.name;
+      top.appendChild(nameSpan);
+
+      if (p.id === state.activeProviderId) {
+        const badge = document.createElement('span');
+        badge.className = 'badge-active';
+        badge.textContent = '当前';
+        top.appendChild(badge);
+      }
+
+      const sub = document.createElement('div');
+      sub.className = 'provider-item-sub';
+      const left = document.createElement('span');
+      left.textContent = p.type === 'local-cli' ? `命令: ${p.command}` : p.model || p.type;
+      const right = document.createElement('span');
+      const ok = isProviderReady(p);
+      right.className = ok ? 'status-tag-ok' : '';
+      right.textContent = ok ? '已就绪' : (p.type === 'local-cli' ? '未检测到' : '待填 Key');
+      sub.append(left, right);
+
+      btn.append(top, sub);
+      btn.addEventListener('click', () => selectProviderForEdit(p.id));
+      container.appendChild(btn);
+    }
+  };
+
+  renderGroup('本地 CLI 命令接入', cliProviders);
+  renderGroup('远程 / 本地 API 接入', apiProviders);
+}
+
+function toggleProviderTypeFields(type) {
+  const isCli = type === 'local-cli';
+  $('apiFieldsGroup').classList.toggle('hidden', isCli);
+  $('cliFieldsGroup').classList.toggle('hidden', !isCli);
+}
+
+function selectProviderForEdit(id) {
+  const p = state.providers.find((item) => item.id === id);
+  if (!p) return;
+  state.editingProviderId = p.id;
+  $('quickTemplates').classList.add('hidden');
+  renderProviderList();
+
+  $('provId').value = p.id;
+  $('provName').value = p.name || '';
+  $('provType').value = p.type || 'openai-compat';
+  $('provDesc').value = p.description || '';
+  toggleProviderTypeFields(p.type);
+
+  $('provBaseUrl').value = p.baseUrl || '';
+  $('provModel').value = p.model || '';
+  $('provApiKeyEnv').value = p.apiKeyEnv || '';
+  $('provApiKey').value = '';
+  $('provRequireKey').checked = p.requireApiKey !== false;
+  $('provKeyStatusHint').textContent = p.hasApiKey
+    ? `已保存: ${p.apiKeyMasked}`
+    : (p.statusText || '尚未配置 Key');
+
+  $('provCommand').value = p.command || '';
+  $('provInputMode').value = p.inputMode || 'stdin';
+  $('provCliModel').value = p.model || '';
+  $('provTimeout').value = p.timeoutMs || 120000;
+  $('provArgs').value = Array.isArray(p.args) ? p.args.join('\n') : '';
+
+  const pathBox = $('detectedPathBox');
+  if (p.type === 'local-cli') {
+    pathBox.classList.remove('hidden');
+    if (p.detectedPath) {
+      pathBox.classList.remove('missing');
+      pathBox.textContent = `✓ 本机已自动探测到可执行文件：${p.detectedPath}`;
+    } else {
+      pathBox.classList.add('missing');
+      pathBox.textContent = `⚠ 未在系统 PATH 中找到 "${p.command}"，若已安装请填写完整路径。`;
+    }
+  } else {
+    pathBox.classList.add('hidden');
+  }
+
+  $('cliPreviewBox').classList.remove('hidden');
+  $('cliPreviewCmd').textContent = `node bin/ai-cli.js call --provider ${p.id} --prompt "你好" --raw`;
+
+  $('resetPresetBtn').classList.toggle('hidden', !p.isPreset);
+  $('deleteProviderBtn').classList.toggle('hidden', Boolean(p.isPreset));
+  $('testProviderBtn').disabled = false;
+  $('providerTestResult').classList.add('hidden');
+}
+
+function applyCustomTemplate(tpl) {
+  $('provType').value = tpl;
+  toggleProviderTypeFields(tpl);
+  $('detectedPathBox').classList.add('hidden');
+
+  if (tpl === 'openai-compat') {
+    $('provName').value = '自定义 OpenAI 兼容接口';
+    $('provDesc').value = '自定义中转站或私有部署模型';
+    $('provBaseUrl').value = 'https://api.openai.com/v1';
+    $('provModel').value = 'gpt-4o-mini';
+    $('provRequireKey').checked = true;
+  } else if (tpl === 'gemini-api') {
+    $('provName').value = '自定义 Gemini API';
+    $('provDesc').value = 'Google Gemini REST API';
+    $('provBaseUrl').value = 'https://generativelanguage.googleapis.com/v1beta';
+    $('provModel').value = 'gemini-2.5-flash';
+    $('provRequireKey').checked = true;
+  } else if (tpl === 'local-cli') {
+    $('provName').value = '自定义本地 CLI';
+    $('provDesc').value = '通过本地命令行调用 AI';
+    $('provCommand').value = 'agy';
+    $('provInputMode').value = 'args';
+    $('provArgs').value = '-p\n{{full_prompt}}\n--output-format\ntext';
+  }
+}
+
+function startNewCustomProvider() {
+  state.editingProviderId = null;
+  renderProviderList();
+  $('quickTemplates').classList.remove('hidden');
+  $('cliPreviewBox').classList.add('hidden');
+  $('detectedPathBox').classList.add('hidden');
+
+  $('provId').value = '';
+  $('provApiKeyEnv').value = '';
+  $('provApiKey').value = '';
+  $('provCliModel').value = '';
+  $('provTimeout').value = 120000;
+  $('provKeyStatusHint').textContent = '新建自定义配置';
+  applyCustomTemplate('openai-compat');
+
+  $('resetPresetBtn').classList.add('hidden');
+  $('deleteProviderBtn').classList.add('hidden');
+  $('testProviderBtn').disabled = true;
+  $('providerTestResult').classList.add('hidden');
+}
+
+async function saveProviderInternal(setActive = false) {
+  const type = $('provType').value;
+  const isCli = type === 'local-cli';
+
+  const payload = {
+    id: $('provId').value || undefined,
+    name: $('provName').value.trim(),
+    type,
+    description: $('provDesc').value.trim(),
+    setActive
+  };
+
+  if (!payload.name) {
+    showToast('请填写配置名称', true);
+    return;
+  }
+
+  if (isCli) {
+    payload.command = $('provCommand').value.trim();
+    payload.inputMode = $('provInputMode').value;
+    payload.model = $('provCliModel').value.trim();
+    payload.timeoutMs = Number($('provTimeout').value) || 120000;
+    payload.args = $('provArgs')
+      .value.split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+  } else {
+    payload.baseUrl = $('provBaseUrl').value.trim();
+    payload.model = $('provModel').value.trim();
+    payload.apiKeyEnv = $('provApiKeyEnv').value.trim();
+    payload.requireApiKey = $('provRequireKey').checked;
+    const rawKey = $('provApiKey').value.trim();
+    if (rawKey) {
+      payload.apiKey = rawKey;
+    }
+  }
+
+  try {
+    const data = await api('/api/providers', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    state.providers = data.providers;
+    state.activeProviderId = data.activeProviderId;
+    renderActiveProviderPill();
+    renderOnboardingBanner();
+    renderDetectedBar();
+    selectProviderForEdit(data.provider.id);
+    showToast(setActive ? '已保存并设为当前 AI 接入' : '配置已保存');
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function handleTestProvider() {
+  if (!state.editingProviderId) return;
+  const box = $('providerTestResult');
+  box.className = 'test-result';
+  box.textContent = '正在通过统一 CLI 发送连通性测试...';
+  box.classList.remove('hidden');
+
+  try {
+    const data = await api(`/api/providers/${encodeURIComponent(state.editingProviderId)}/test`, {
+      method: 'POST'
+    });
+    box.className = 'test-result ok';
+    box.textContent = `✓ 连接成功！模型: ${data.result.model || '-'} · 耗时 ${data.result.durationMs}ms · 返回: "${data.result.content.slice(0, 60)}"`;
+  } catch (err) {
+    box.className = 'test-result err';
+    box.textContent = `✕ 测试失败：${err.message}`;
+  }
+}
+
+async function handleResetPreset() {
+  if (!state.editingProviderId) return;
+  try {
+    const data = await api(`/api/providers/${encodeURIComponent(state.editingProviderId)}/reset`, {
+      method: 'POST'
+    });
+    state.providers = data.providers;
+    state.activeProviderId = data.activeProviderId;
+    renderActiveProviderPill();
+    renderOnboardingBanner();
+    renderDetectedBar();
+    selectProviderForEdit(state.editingProviderId);
+    showToast('已重置为内置默认参数');
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function handleDeleteProvider() {
+  if (!state.editingProviderId) return;
+  try {
+    const data = await api(`/api/providers/${encodeURIComponent(state.editingProviderId)}`, {
+      method: 'DELETE'
+    });
+    state.providers = data.providers;
+    state.activeProviderId = data.activeProviderId;
+    renderActiveProviderPill();
+    renderOnboardingBanner();
+    renderDetectedBar();
+    if (state.providers[0]) {
+      selectProviderForEdit(state.providers[0].id);
+    } else {
+      startNewCustomProvider();
+    }
+    showToast('已删除自定义配置');
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+// ==================== Guided Workflow ====================
+
+async function startGuidedSession() {
+  const requirement = $('requirementInput').value.trim();
+  if (!requirement) {
+    showToast('请先输入你的需求描述', true);
+    $('requirementInput').focus();
+    return;
+  }
+
+  const active = state.providers.find((p) => p.id === state.activeProviderId);
+  if (!isProviderReady(active)) {
+    showToast('当前 AI 接入尚未就绪，请先配置或切换为已就绪的接入', true);
+    openProviderModal();
+    return;
+  }
+
+  setLoading(true, `正在通过 ${active.name} 分析需求并规划引导步骤...`);
+  try {
+    const data = await api('/api/session/start', {
+      method: 'POST',
+      body: JSON.stringify({
+        requirement,
+        category: state.category,
+        providerId: state.activeProviderId
+      })
+    });
+
+    state.requirement = requirement;
+    state.category = data.category || state.category;
+    state.understanding = data.understanding || '';
+    state.roadmap = data.roadmap || [];
+    state.stepHistory = [data.step];
+    state.answers = [];
+    state.currentStepIndex = 0;
+    state.currentSelected = new Set();
+    state.result = null;
+
+    setStage('guide');
+    renderGuideView();
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    setLoading(false);
+  }
+}
+
+function renderRoadmap() {
+  const bar = $('roadmapBar');
+  bar.innerHTML = '';
+
+  const totalSteps = Math.max(state.roadmap.length, state.stepHistory.length);
+  const pct = Math.min(95, Math.round(((state.currentStepIndex + 1) / (totalSteps + 1)) * 100));
+  $('progressFill').style.width = `${pct}%`;
+
+  for (let i = 0; i < totalSteps; i++) {
+    const title =
+      state.stepHistory[i]?.dimension ||
+      state.roadmap[i]?.title ||
+      `步骤 ${i + 1}`;
+    const item = document.createElement('div');
+    item.className = 'roadmap-item';
+    if (i < state.currentStepIndex) {
+      item.classList.add('done');
+      item.title = '点击返回修改这一步';
+      item.addEventListener('click', () => jumpToStep(i));
+    } else if (i === state.currentStepIndex) {
+      item.classList.add('active');
+    }
+    item.textContent = `${i + 1}. ${title}`;
+    bar.appendChild(item);
+
+    const sep = document.createElement('span');
+    sep.className = 'roadmap-sep';
+    sep.textContent = '→';
+    bar.appendChild(sep);
+  }
+
+  const finalItem = document.createElement('div');
+  finalItem.className = 'roadmap-item';
+  finalItem.textContent = '✨ 最终提示词';
+  bar.appendChild(finalItem);
+}
+
+function renderSpecList(containerEl, answers) {
+  containerEl.innerHTML = '';
+  const valid = answers.filter((a) => a && !a.skipped && (a.selected?.length || a.custom));
+  if (valid.length === 0) {
+    containerEl.innerHTML = '<div class="empty-muted">你每完成一步选择，都会实时沉淀在这里。</div>';
+    return;
+  }
+
+  for (const ans of valid) {
+    const box = document.createElement('div');
+    box.className = 'spec-item';
+    const dim = document.createElement('div');
+    dim.className = 'spec-item-dim';
+    dim.textContent = ans.dimension;
+    const val = document.createElement('div');
+    val.className = 'spec-item-val';
+    const parts = [];
+    if (ans.selected?.length) parts.push(ans.selected.join(' · '));
+    if (ans.custom) parts.push(`补充：${ans.custom}`);
+    val.textContent = parts.join(' ｜ ');
+    box.append(dim, val);
+    containerEl.appendChild(box);
+  }
+}
+
+function toggleOptionByIndex(idx) {
+  const step = state.stepHistory[state.currentStepIndex];
+  if (!step || !step.options[idx]) return;
+  const label = step.options[idx].label;
+
+  if (step.allowMultiple) {
+    if (state.currentSelected.has(label)) {
+      state.currentSelected.delete(label);
+    } else {
+      state.currentSelected.add(label);
+    }
+  } else {
+    if (state.currentSelected.has(label)) {
+      state.currentSelected.clear();
+    } else {
+      state.currentSelected = new Set([label]);
+    }
+  }
+  renderOptionSelectionState();
+}
+
+function renderGuideView() {
+  const step = state.stepHistory[state.currentStepIndex];
+  if (!step) return;
+
+  renderRoadmap();
+  $('understandingBanner').textContent = `AI 理解：${state.understanding}`;
+  $('specOriginText').textContent = state.requirement;
+
+  const priorAnswers = state.answers.slice(0, state.currentStepIndex);
+  $('specCount').textContent = `${priorAnswers.filter((a) => !a.skipped).length} 项选择`;
+  renderSpecList($('specList'), priorAnswers);
+
+  $('stepDimensionBadge').textContent = `第 ${state.currentStepIndex + 1} / ${Math.max(state.roadmap.length, state.stepHistory.length)} 步 · ${step.dimension}`;
+  $('stepModeBadge').textContent = step.allowMultiple ? '可多选' : '单选';
+  $('stepQuestionTitle').textContent = step.question;
+  $('stepQuestionReason').textContent = step.reason || '';
+
+  const existing = state.answers[state.currentStepIndex];
+  state.currentSelected = new Set(existing?.selected || []);
+  $('customAnswerInput').value = existing?.custom || '';
+
+  const grid = $('optionsGrid');
+  grid.innerHTML = '';
+  step.options.forEach((opt, idx) => {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = `option-card${state.currentSelected.has(opt.label) ? ' selected' : ''}`;
+
+    const top = document.createElement('div');
+    top.className = 'option-top';
+
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'option-title-wrap';
+    const keyBadge = document.createElement('span');
+    keyBadge.className = 'option-key';
+    keyBadge.textContent = String(idx + 1);
+    const label = document.createElement('span');
+    label.className = 'option-label';
+    label.textContent = opt.label;
+    titleWrap.append(keyBadge, label);
+    top.appendChild(titleWrap);
+
+    if (opt.tag) {
+      const tag = document.createElement('span');
+      tag.className = 'option-tag';
+      tag.textContent = opt.tag;
+      top.appendChild(tag);
+    }
+
+    card.appendChild(top);
+
+    if (opt.description) {
+      const desc = document.createElement('div');
+      desc.className = 'option-desc';
+      desc.textContent = opt.description;
+      card.appendChild(desc);
+    }
+
+    card.addEventListener('click', () => toggleOptionByIndex(idx));
+    grid.appendChild(card);
+  });
+
+  $('prevStepBtn').disabled = state.currentStepIndex === 0;
+  const isLastPlanned = state.currentStepIndex >= state.roadmap.length - 1;
+  $('earlySynthesizeBtn').classList.toggle('hidden', state.currentStepIndex === 0 || isLastPlanned);
+  $('nextStepBtn').textContent = isLastPlanned ? '生成最终提示词 ✨' : '下一步 →';
+}
+
+function renderOptionSelectionState() {
+  const step = state.stepHistory[state.currentStepIndex];
+  const cards = $('optionsGrid').querySelectorAll('.option-card');
+  cards.forEach((card, idx) => {
+    const opt = step.options[idx];
+    card.classList.toggle('selected', state.currentSelected.has(opt.label));
+  });
+}
+
+function jumpToStep(index) {
+  if (index < 0 || index >= state.stepHistory.length) return;
+  state.currentStepIndex = index;
+  renderGuideView();
+}
+
+function collectCurrentAnswer(skipped = false) {
+  const step = state.stepHistory[state.currentStepIndex];
+  const selected = skipped ? [] : Array.from(state.currentSelected);
+  const custom = skipped ? '' : $('customAnswerInput').value.trim();
+
+  if (!skipped && selected.length === 0 && !custom) {
+    return null;
+  }
+
+  return {
+    dimension: step.dimension,
+    question: step.question,
+    selected,
+    custom,
+    skipped
+  };
+}
+
+async function advanceStep({ skipped = false, forceSynthesize = false } = {}) {
+  const answer = collectCurrentAnswer(skipped);
+  if (!skipped && !forceSynthesize && !answer) {
+    showToast('请至少选择一个选项、填写自定义补充，或点击「跳过此步」', true);
+    return;
+  }
+
+  const prevAnswer = state.answers[state.currentStepIndex];
+  const answerChanged = !prevAnswer || JSON.stringify(prevAnswer) !== JSON.stringify(answer);
+
+  if (answer) {
+    state.answers[state.currentStepIndex] = answer;
+  }
+  if (answerChanged) {
+    state.answers = state.answers.slice(0, state.currentStepIndex + 1);
+    state.stepHistory = state.stepHistory.slice(0, state.currentStepIndex + 1);
+  }
+
+  const nextIndex = state.currentStepIndex + 1;
+  const isDone = forceSynthesize || nextIndex >= state.roadmap.length;
+
+  if (isDone) {
+    await runSynthesize();
+    return;
+  }
+
+  if (state.stepHistory[nextIndex]) {
+    state.currentStepIndex = nextIndex;
+    renderGuideView();
+    return;
+  }
+
+  setLoading(true, '正在结合你的选择生成下一步引导...');
+  try {
+    const data = await api('/api/session/next', {
+      method: 'POST',
+      body: JSON.stringify({
+        requirement: state.requirement,
+        category: state.category,
+        understanding: state.understanding,
+        roadmap: state.roadmap,
+        answers: state.answers,
+        providerId: state.activeProviderId
+      })
+    });
+
+    if (data.readyToSynthesize || !data.step) {
+      await runSynthesize();
+      return;
+    }
+
+    state.stepHistory.push(data.step);
+    state.currentStepIndex = state.stepHistory.length - 1;
+    renderGuideView();
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function runExtraDeepDive() {
+  setLoading(true, '正在为你挖掘一个更深入的精化维度...');
+  try {
+    const data = await api('/api/session/next', {
+      method: 'POST',
+      body: JSON.stringify({
+        requirement: state.requirement,
+        category: state.category,
+        understanding: state.understanding,
+        roadmap: state.roadmap,
+        answers: state.answers,
+        extraDeepDive: true,
+        providerId: state.activeProviderId
+      })
+    });
+
+    if (!data.step) {
+      showToast('当前需求已经足够清晰，无需继续深挖');
+      return;
+    }
+
+    state.roadmap.push({
+      id: `deep_${state.roadmap.length + 1}`,
+      title: data.step.dimension,
+      goal: data.step.reason || '深入精化'
+    });
+    state.stepHistory.push(data.step);
+    state.currentStepIndex = state.stepHistory.length - 1;
+    setStage('guide');
+    renderGuideView();
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function runSynthesize() {
+  setLoading(true, '正在根据你的全部选择合成最终提示词...');
+  try {
+    const data = await api('/api/session/synthesize', {
+      method: 'POST',
+      body: JSON.stringify({
+        requirement: state.requirement,
+        category: state.category,
+        understanding: state.understanding,
+        answers: state.answers,
+        style: state.style,
+        targetLanguage: state.targetLanguage,
+        providerId: state.activeProviderId
+      })
+    });
+
+    state.result = data;
+    setStage('result');
+    renderResultView();
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    setLoading(false);
+  }
+}
+
+function updatePromptStatsAndVars() {
+  const text = $('finalPromptOutput').value || '';
+  const charCount = text.length;
+  const estTokens = Math.max(1, Math.round(charCount * 0.6));
+  $('promptStatsInfo').textContent = `${charCount} 字符 · 约 ${estTokens} tokens`;
+
+  // Detect {{variable}} placeholders
+  const matches = Array.from(text.matchAll(/\{\{\s*([^{}\n]+?)\s*\}\}/g));
+  const uniqueVars = [...new Set(matches.map((m) => m[1].trim()))];
+
+  const panel = $('varsPanel');
+  const grid = $('varsGrid');
+  if (uniqueVars.length === 0) {
+    panel.classList.add('hidden');
+    return;
+  }
+
+  panel.classList.remove('hidden');
+  grid.innerHTML = '';
+  for (const name of uniqueVars) {
+    const wrap = document.createElement('div');
+    wrap.className = 'var-field';
+    const label = document.createElement('label');
+    label.textContent = `{{${name}}}`;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.dataset.varName = name;
+    input.placeholder = `填入 ${name}...`;
+    wrap.append(label, input);
+    grid.appendChild(wrap);
+  }
+}
+
+function renderCompareState() {
+  $('promptCompareGrid').classList.toggle('split', state.compareOpen);
+  $('compareOriginPane').classList.toggle('hidden', !state.compareOpen);
+  $('compareFinalTitle').classList.toggle('hidden', !state.compareOpen);
+  $('toggleCompareBtn').textContent = state.compareOpen ? '关闭对比' : '对比原需求';
+}
+
+function renderResultView() {
+  if (!state.result) return;
+  $('resultTitle').textContent = state.result.title || '最终提示词';
+  $('resultSummary').textContent = state.result.summary || '';
+  $('finalPromptOutput').value = state.result.prompt || '';
+  $('compareOriginText').textContent = state.requirement || '（无原始需求）';
+  renderCompareState();
+  updatePromptStatsAndVars();
+
+  const meta = state.result.meta;
+  $('resultMetaInfo').textContent = meta
+    ? `由 ${meta.providerName} (${meta.model || '-'}) 通过统一 CLI 生成 · 耗时 ${(meta.durationMs / 1000).toFixed(1)}s`
+    : '';
+
+  const fillList = (el, items, emptyText) => {
+    el.innerHTML = '';
+    if (!items || items.length === 0) {
+      el.innerHTML = `<li>${emptyText}</li>`;
+      return;
+    }
+    for (const item of items) {
+      const li = document.createElement('li');
+      li.textContent = item;
+      el.appendChild(li);
+    }
+  };
+
+  fillList($('resultHighlights'), state.result.highlights, '已融合全部选定条件');
+  fillList($('resultTips'), state.result.usageTips, '直接复制发送给任意 AI 即可使用');
+  renderSpecList($('resultChoicesList'), state.answers);
+
+  document.querySelectorAll('#styleSegmented .seg-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.style === state.style);
+  });
+  document.querySelectorAll('#langSegmented .seg-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.lang === state.targetLanguage);
+  });
+}
+
+async function applyRefine(instruction) {
+  const currentPrompt = $('finalPromptOutput').value.trim();
+  if (!currentPrompt || !instruction.trim()) return;
+
+  setLoading(true, '正在按要求微调提示词...');
+  try {
+    const data = await api('/api/session/refine', {
+      method: 'POST',
+      body: JSON.stringify({
+        currentPrompt,
+        instruction: instruction.trim(),
+        requirement: state.requirement,
+        answers: state.answers,
+        providerId: state.activeProviderId
+      })
+    });
+    state.result = {
+      ...state.result,
+      prompt: data.prompt,
+      meta: data.meta
+    };
+    $('finalPromptOutput').value = data.prompt;
+    $('customRefineInput').value = '';
+    updatePromptStatsAndVars();
+    showToast(data.changeNote || '已完成微调');
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function copyText(text, successMsg = '已复制到剪贴板') {
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(successMsg);
+  } catch {
+    const tmp = document.createElement('textarea');
+    tmp.value = text;
+    document.body.appendChild(tmp);
+    tmp.select();
+    document.execCommand('copy');
+    tmp.remove();
+    showToast(successMsg);
+  }
+}
+
+// ==================== History ====================
+
+async function openHistoryDrawer() {
+  $('historyDrawer').classList.remove('hidden');
+  const container = $('historyList');
+  container.innerHTML = '<div class="empty-muted">加载中...</div>';
+  try {
+    const data = await api('/api/history');
+    renderHistoryItems(data.items || []);
+  } catch (err) {
+    container.innerHTML = `<div class="empty-muted">${err.message}</div>`;
+  }
+}
+
+function renderHistoryItems(items) {
+  const container = $('historyList');
+  container.innerHTML = '';
+  if (items.length === 0) {
+    container.innerHTML = '<div class="empty-muted">暂无历史记录，完成一次提示词生成后会自动保存在这里。</div>';
+    return;
+  }
+
+  for (const item of items) {
+    const card = document.createElement('div');
+    card.className = 'history-item';
+
+    const top = document.createElement('div');
+    top.className = 'history-item-top';
+    const title = document.createElement('div');
+    title.className = 'history-item-title';
+    title.textContent = item.title || '未命名提示词';
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn btn-ghost btn-sm';
+    delBtn.textContent = '删除';
+    delBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const res = await api(`/api/history/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
+      renderHistoryItems(res.items || []);
+    });
+    top.append(title, delBtn);
+
+    const req = document.createElement('div');
+    req.className = 'history-item-req';
+    req.textContent = `原始需求：${item.requirement || ''}`;
+
+    const meta = document.createElement('div');
+    meta.className = 'history-item-meta';
+    const timeStr = item.createdAt ? new Date(item.createdAt).toLocaleString('zh-CN') : '';
+    meta.innerHTML = `<span>${item.providerName || ''}</span><span>${timeStr}</span>`;
+
+    card.append(top, req, meta);
+    card.addEventListener('click', () => {
+      state.requirement = item.requirement || '';
+      state.category = item.category || 'general';
+      state.answers = item.answers || [];
+      state.style = item.style || 'structured';
+      state.targetLanguage = item.targetLanguage || 'zh';
+      state.result = {
+        title: item.title,
+        prompt: item.prompt,
+        summary: '从历史记录恢复',
+        highlights: [],
+        usageTips: []
+      };
+      $('historyDrawer').classList.add('hidden');
+      setStage('result');
+      renderResultView();
+    });
+    container.appendChild(card);
+  }
+}
+
+// ==================== Event Wiring ====================
+
+function bindEvents() {
+  $('brandHome').addEventListener('click', () => setStage('start'));
+  $('newSessionBtn').addEventListener('click', () => {
+    $('requirementInput').value = '';
+    setStage('start');
+    $('requirementInput').focus();
+  });
+
+  $('themeToggleBtn').addEventListener('click', () => {
+    const curr = document.documentElement.getAttribute('data-theme') || 'dark';
+    applyTheme(curr === 'dark' ? 'light' : 'dark');
+  });
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', (e) => {
+    if (!$('providerModal').classList.contains('hidden') || !$('loadingOverlay').classList.contains('hidden')) {
+      if (e.key === 'Escape') closeProviderModal();
+      return;
+    }
+
+    if (state.stage === 'start' && (e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      startGuidedSession();
+      return;
+    }
+
+    if (state.stage === 'guide') {
+      const tag = document.activeElement?.tagName;
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        advanceStep();
+        return;
+      }
+      if (tag !== 'INPUT' && tag !== 'TEXTAREA' && /^[1-6]$/.test(e.key)) {
+        toggleOptionByIndex(Number(e.key) - 1);
+      }
+    }
+  });
+
+  // Category chips
+  $('categoryChips').addEventListener('click', (e) => {
+    const btn = e.target.closest('.chip');
+    if (!btn) return;
+    state.category = btn.dataset.category;
+    $('categoryChips').querySelectorAll('.chip').forEach((c) => {
+      c.classList.toggle('active', c === btn);
+    });
+  });
+
+  // Examples
+  $('exampleList').addEventListener('click', (e) => {
+    const btn = e.target.closest('.example-chip');
+    if (!btn) return;
+    $('requirementInput').value = btn.dataset.example;
+    $('requirementInput').focus();
+  });
+
+  $('startGuideBtn').addEventListener('click', startGuidedSession);
+
+  // Guided actions
+  $('prevStepBtn').addEventListener('click', () => {
+    if (state.currentStepIndex > 0) jumpToStep(state.currentStepIndex - 1);
+  });
+  $('skipStepBtn').addEventListener('click', () => advanceStep({ skipped: true }));
+  $('earlySynthesizeBtn').addEventListener('click', () => advanceStep({ forceSynthesize: true }));
+  $('nextStepBtn').addEventListener('click', () => advanceStep());
+
+  // Result actions
+  $('toggleCompareBtn').addEventListener('click', () => {
+    state.compareOpen = !state.compareOpen;
+    renderCompareState();
+  });
+  $('deepDiveBtn').addEventListener('click', runExtraDeepDive);
+  $('backToGuideBtn').addEventListener('click', () => {
+    if (state.stepHistory.length > 0) {
+      setStage('guide');
+      renderGuideView();
+    } else {
+      setStage('start');
+    }
+  });
+
+  $('styleSegmented').addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn || btn.dataset.style === state.style) return;
+    state.style = btn.dataset.style;
+    runSynthesize();
+  });
+
+  $('langSegmented').addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn || btn.dataset.lang === state.targetLanguage) return;
+    state.targetLanguage = btn.dataset.lang;
+    runSynthesize();
+  });
+
+  $('finalPromptOutput').addEventListener('input', updatePromptStatsAndVars);
+  $('copyPromptBtn').addEventListener('click', () => copyText($('finalPromptOutput').value));
+
+  $('copyFilledVarsBtn').addEventListener('click', () => {
+    let text = $('finalPromptOutput').value;
+    $('varsGrid').querySelectorAll('input[data-var-name]').forEach((input) => {
+      const val = input.value.trim();
+      if (val) {
+        const re = new RegExp(`\\{\\{\\s*${input.dataset.varName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\}\\}`, 'g');
+        text = text.replace(re, val);
+      }
+    });
+    copyText(text, '已复制填充变量后的提示词');
+  });
+
+  $('exportMdBtn').addEventListener('click', () => {
+    const text = $('finalPromptOutput').value;
+    if (!text) return;
+    const title = (state.result?.title || 'prompt').replace(/[\\/:*?"<>|]/g, '_');
+    const blob = new Blob([`# ${state.result?.title || '提示词'}\n\n${text}\n`], {
+      type: 'text/markdown;charset=utf-8'
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${title}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  $('refineChips').addEventListener('click', (e) => {
+    const btn = e.target.closest('.chip');
+    if (!btn) return;
+    applyRefine(btn.dataset.refine);
+  });
+
+  $('applyRefineBtn').addEventListener('click', () => {
+    const val = $('customRefineInput').value.trim();
+    if (!val) return showToast('请先输入微调要求', true);
+    applyRefine(val);
+  });
+
+  // Provider modal
+  $('openProviderBtn').addEventListener('click', openProviderModal);
+  $('closeProviderModal').addEventListener('click', closeProviderModal);
+  $('rescanProvidersBtn').addEventListener('click', async () => {
+    await loadProviders();
+    showToast('已重新探测本机 CLI 与环境变量');
+  });
+  $('providerModal').addEventListener('click', (e) => {
+    if (e.target === $('providerModal')) closeProviderModal();
+  });
+  $('addCustomProviderBtn').addEventListener('click', startNewCustomProvider);
+  $('quickTemplates').addEventListener('click', (e) => {
+    const btn = e.target.closest('.template-card');
+    if (!btn) return;
+    applyCustomTemplate(btn.dataset.tpl);
+  });
+  $('provType').addEventListener('change', (e) => toggleProviderTypeFields(e.target.value));
+  $('providerForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    saveProviderInternal(false);
+  });
+  $('saveAndUseBtn').addEventListener('click', () => saveProviderInternal(true));
+  $('testProviderBtn').addEventListener('click', handleTestProvider);
+  $('resetPresetBtn').addEventListener('click', handleResetPreset);
+  $('deleteProviderBtn').addEventListener('click', handleDeleteProvider);
+  $('copyCliCmdBtn').addEventListener('click', () => copyText($('cliPreviewCmd').textContent, '已复制统一 CLI 命令'));
+
+  // History drawer
+  $('openHistoryBtn').addEventListener('click', openHistoryDrawer);
+  $('closeHistoryDrawer').addEventListener('click', () => $('historyDrawer').classList.add('hidden'));
+  $('historyDrawer').addEventListener('click', (e) => {
+    if (e.target === $('historyDrawer')) $('historyDrawer').classList.add('hidden');
+  });
+}
+
+initTheme();
+bindEvents();
+loadProviders().catch((err) => showToast(err.message, true));

@@ -1,0 +1,257 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+
+const execFileAsync = promisify(execFile);
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT = path.resolve(__dirname, '..');
+const CLI_ENTRY = path.join(ROOT, 'bin', 'ai-cli.js');
+
+function makeTempDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'prompt-forge-test-'));
+}
+
+test('Unified CLI lists presets, adds custom local CLI provider, and runs call --stdin', async () => {
+  const dataDir = makeTempDir();
+  const env = { ...process.env, PROMPT_FORGE_DATA_DIR: dataDir };
+
+  // 1. List presets
+  const listRes = await execFileAsync(process.execPath, [CLI_ENTRY, 'providers', 'list', '--json'], { env });
+  const listJson = JSON.parse(listRes.stdout);
+  assert.ok(listJson.providers.length >= 8, 'should contain built-in presets');
+  assert.ok(listJson.providers.some((p) => p.id === 'deepseek'));
+  assert.ok(listJson.providers.some((p) => p.id === 'claude-cli'));
+
+  // 2. Add a deterministic mock local-cli provider using Node itself
+  const mockScript = path.join(dataDir, 'mock-ai.mjs');
+  fs.writeFileSync(
+    mockScript,
+    `
+const chunks = [];
+for await (const c of process.stdin) chunks.push(c);
+const text = Buffer.concat(chunks).toString('utf8');
+if (text.includes('请只回复：OK') || text.includes('请只回复两个字母：OK')) {
+  console.log('OK');
+} else if (text.includes('规划 4 到 5 个最关键的提示词精化维度')) {
+  console.log(JSON.stringify({
+    category: 'coding',
+    understanding: '你想制作一个贪吃蛇小游戏，我们先明确运行平台和核心体验。',
+    roadmap: [
+      { id: 'dim_1', title: '运行平台', goal: '选择语言或运行环境' },
+      { id: 'dim_2', title: '玩法风格', goal: '明确视觉和玩法规则' }
+    ],
+    step: {
+      dimension: '运行平台',
+      question: '你希望这个贪吃蛇运行在什么环境中？',
+      reason: '不同平台会直接决定技术栈与交互方式',
+      allowMultiple: false,
+      options: [
+        { label: '纯前端 HTML5 Canvas', description: '浏览器打开即玩，零环境配置', tag: '推荐' },
+        { label: 'Python Pygame', description: '适合桌面端学习与扩展', tag: '经典' }
+      ]
+    }
+  }));
+} else if (text.includes('接下来要引导的规划维度是')) {
+  console.log(JSON.stringify({
+    readyToSynthesize: false,
+    step: {
+      dimension: '玩法风格',
+      question: '你偏好哪种视觉与玩法体验？',
+      reason: '明确画面与规则细节，避免 AI 做出过于简陋的成品',
+      allowMultiple: true,
+      options: [
+        { label: '霓虹赛博风', description: '深色背景配发光蛇身与粒子特效', tag: '炫酷' },
+        { label: '道具与加速机制', description: '加入特殊果实、穿墙或加速模式', tag: '进阶' }
+      ]
+    }
+  }));
+} else if (text.includes('为用户合成「最终提示词」')) {
+  console.log(JSON.stringify({
+    title: 'HTML5 霓虹风贪吃蛇开发提示词',
+    prompt: '# 角色设定\\n你是一位资深前端游戏开发工程师。\\n\\n# 任务目标\\n使用单文件 HTML5 Canvas 实现一款霓虹赛博风格的贪吃蛇游戏。',
+    summary: '清晰界定了前端 Canvas 架构、霓虹视觉与进阶玩法约束。',
+    highlights: ['HTML5 Canvas 零依赖运行', '霓虹赛博视觉风格', '包含道具与加速机制'],
+    usageTips: ['可直接粘贴给任意编程大模型生成完整代码']
+  }));
+} else if (text.includes('用户的微调要求')) {
+  console.log(JSON.stringify({
+    prompt: '# 精简提示词\\n请用单文件 HTML5 Canvas 实现霓虹风格贪吃蛇游戏，支持键盘方向键、计分板与暂停功能。',
+    changeNote: '已压缩为精简高密度版本'
+  }));
+} else {
+  console.log('ECHO:' + text.slice(0, 40));
+}
+`,
+    'utf8'
+  );
+
+  const customProvider = {
+    id: 'mock-cli',
+    name: 'Mock Local CLI',
+    type: 'local-cli',
+    command: process.execPath,
+    args: [mockScript],
+    inputMode: 'stdin',
+    setActive: true
+  };
+
+  await execFileAsync(
+    process.execPath,
+    [CLI_ENTRY, 'providers', 'add', '--json', JSON.stringify(customProvider)],
+    { env }
+  );
+
+  // 3. Test connectivity via CLI `test`
+  const testRes = await execFileAsync(process.execPath, [CLI_ENTRY, 'test', '--provider', 'mock-cli'], { env });
+  const testJson = JSON.parse(testRes.stdout);
+  assert.equal(testJson.ok, true);
+  assert.equal(testJson.content, 'OK');
+
+  // 4. Test Express Server end-to-end flow (all AI calls go through unified CLI!)
+  process.env.PROMPT_FORGE_DATA_DIR = dataDir;
+  const { createApp } = await import('../src/server/app.js');
+  const app = createApp();
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+
+  try {
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    // Start session
+    const startRes = await fetch(`${base}/api/session/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requirement: '帮我写一个贪吃蛇', category: 'auto', providerId: 'mock-cli' })
+    }).then((r) => r.json());
+    assert.equal(startRes.ok, true);
+    assert.equal(startRes.step.dimension, '运行平台');
+    assert.equal(startRes.roadmap.length, 2);
+
+    // Next step
+    const answers = [
+      { dimension: '运行平台', question: startRes.step.question, selected: ['纯前端 HTML5 Canvas'], custom: '' }
+    ];
+    const nextRes = await fetch(`${base}/api/session/next`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        requirement: '帮我写一个贪吃蛇',
+        category: startRes.category,
+        understanding: startRes.understanding,
+        roadmap: startRes.roadmap,
+        answers,
+        providerId: 'mock-cli'
+      })
+    }).then((r) => r.json());
+    assert.equal(nextRes.ok, true);
+    assert.equal(nextRes.step.dimension, '玩法风格');
+
+    // Synthesize final prompt
+    answers.push({
+      dimension: '玩法风格',
+      question: nextRes.step.question,
+      selected: ['霓虹赛博风', '道具与加速机制'],
+      custom: ''
+    });
+    const synthRes = await fetch(`${base}/api/session/synthesize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        requirement: '帮我写一个贪吃蛇',
+        category: startRes.category,
+        understanding: startRes.understanding,
+        answers,
+        style: 'structured',
+        targetLanguage: 'zh',
+        providerId: 'mock-cli'
+      })
+    }).then((r) => r.json());
+    assert.equal(synthRes.ok, true);
+    assert.ok(synthRes.prompt.includes('HTML5 Canvas'));
+    assert.ok(synthRes.historyId);
+
+    // Refine prompt
+    const refineRes = await fetch(`${base}/api/session/refine`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        currentPrompt: synthRes.prompt,
+        instruction: '更简洁一点',
+        providerId: 'mock-cli'
+      })
+    }).then((r) => r.json());
+    assert.equal(refineRes.ok, true);
+    assert.ok(refineRes.prompt.includes('精简提示词'));
+
+    // Check history persisted
+    const histRes = await fetch(`${base}/api/history`).then((r) => r.json());
+    assert.equal(histRes.ok, true);
+    assert.equal(histRes.items.length, 1);
+  } finally {
+    server.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('OpenAI-compatible adapter works through Unified CLI against mock HTTP endpoint', async () => {
+  const dataDir = makeTempDir();
+  const env = { ...process.env, PROMPT_FORGE_DATA_DIR: dataDir };
+
+  const mockServer = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      assert.equal(req.headers.authorization, 'Bearer test-secret-key');
+      const parsed = JSON.parse(body);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          model: parsed.model,
+          choices: [{ message: { content: 'OK' } }]
+        })
+      );
+    });
+  });
+
+  await new Promise((resolve) => mockServer.listen(0, '127.0.0.1', resolve));
+  const { port } = mockServer.address();
+
+  try {
+    const customApi = {
+      id: 'mock-openai',
+      name: 'Mock OpenAI API',
+      type: 'openai-compat',
+      baseUrl: `http://127.0.0.1:${port}/v1`,
+      model: 'mock-gpt',
+      apiKey: 'test-secret-key'
+    };
+
+    await execFileAsync(
+      process.execPath,
+      [CLI_ENTRY, 'providers', 'add', '--json', JSON.stringify(customApi)],
+      { env }
+    );
+
+    const testRes = await execFileAsync(
+      process.execPath,
+      [CLI_ENTRY, 'test', '--provider', 'mock-openai'],
+      { env }
+    );
+    const json = JSON.parse(testRes.stdout);
+    assert.equal(json.ok, true);
+    assert.equal(json.content, 'OK');
+    assert.equal(json.model, 'mock-gpt');
+  } finally {
+    mockServer.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
