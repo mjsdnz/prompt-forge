@@ -1,5 +1,6 @@
 import express from 'express';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   getProviders,
@@ -181,13 +182,57 @@ export function createApp() {
   return app;
 }
 
+function openBrowser(url) {
+  try {
+    if (process.platform === 'win32') {
+      spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    } else if (process.platform === 'darwin') {
+      spawn('open', [url], { detached: true, stdio: 'ignore' }).unref();
+    } else {
+      spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
+    }
+  } catch {
+    // non-fatal if browser cannot be opened automatically
+  }
+}
+
+function listenWithFallback(app, startPort, host, maxRetries = 10) {
+  return new Promise((resolve, reject) => {
+    let attempt = 0;
+    const tryListen = (port) => {
+      const server = app.listen(port, host, () => resolve({ server, port }));
+      server.on('error', (err) => {
+        if (err.code === 'EADDRINUSE' && attempt < maxRetries) {
+          attempt++;
+          tryListen(port + 1);
+        } else {
+          reject(err);
+        }
+      });
+    };
+    tryListen(startPort);
+  });
+}
+
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === __filename;
 if (isMain) {
-  const port = Number(process.env.PORT) || 3456;
+  const initialPort = Number(process.env.PORT) || 3456;
   const host = process.env.HOST || '127.0.0.1';
+  const shouldOpen = process.argv.includes('--open') || process.env.OPEN_BROWSER === '1';
   const app = createApp();
-  app.listen(port, host, () => {
-    console.log(`\n✨ Prompt Forge 已启动: http://${host}:${port}`);
-    console.log(`   统一 CLI 入口: node bin/ai-cli.js --help\n`);
-  });
+
+  listenWithFallback(app, initialPort, host)
+    .then(({ port }) => {
+      const url = `http://${host}:${port}`;
+      console.log(`\nPrompt Forge 已启动: ${url}`);
+      console.log(`统一 CLI 入口: node bin/ai-cli.js --help`);
+      console.log(`按 Ctrl+C 停止服务\n`);
+      if (shouldOpen) {
+        openBrowser(url);
+      }
+    })
+    .catch((err) => {
+      console.error(`启动失败: ${err.message}`);
+      process.exit(1);
+    });
 }

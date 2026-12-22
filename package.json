@@ -9,8 +9,10 @@
   },
   "scripts": {
     "start": "node src/server/app.js",
+    "start:open": "node src/server/app.js --open",
     "cli": "node bin/ai-cli.js",
     "guide": "node bin/ai-cli.js guide",
+    "build": "node scripts/package.mjs",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {

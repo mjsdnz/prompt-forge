@@ -19,13 +19,29 @@
 
 ## 快速开始
 
+### 方式 1：一键快速启动（推荐）
+- **Windows**：直接双击项目根目录的 `start.bat`，会自动启动本地服务并打开默认浏览器（如 3456 端口被占用会自动顺延端口）。
+- **Windows 终端交互模式**：双击 `guide.bat`。
+- **macOS / Linux**：运行 `./start.sh`。
+
+### 方式 2：命令行启动
 ```bash
 # 1. 安装依赖
 npm install
 
 # 2. 启动 Web 界面（默认 http://127.0.0.1:3456）
 npm start
+# 或启动并自动打开浏览器
+npm run start:open
 ```
+
+## 打包便携版
+
+```bash
+npm run build
+```
+
+会在 `dist/` 目录生成免安装便携目录与 `prompt-forge-v1.0.0-portable.zip`（已内置 `node_modules`，自动排除本地 `data/` 中的 API Key 和历史记录），解压后直接双击 `start.bat` 即可运行。
 
 打开浏览器访问 `http://127.0.0.1:3456`，点击右上角的 **AI 接入设置** 填写任意预置 API 的 Key（或直接切换到已安装的本地 CLI），点击 **测试连通性** 通过即可开始使用。
 
