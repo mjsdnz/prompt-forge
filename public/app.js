@@ -66,7 +66,7 @@ function setStage(stage) {
 // ==================== Theme ====================
 
 function initTheme() {
-  const saved = localStorage.getItem('pf-theme') || 'dark';
+  const saved = localStorage.getItem('pf-theme') || 'light';
   applyTheme(saved);
 }
 
@@ -553,7 +553,7 @@ function renderRoadmap() {
 
   const finalItem = document.createElement('div');
   finalItem.className = 'roadmap-item';
-  finalItem.textContent = '✨ 最终提示词';
+  finalItem.textContent = '最终提示词';
   bar.appendChild(finalItem);
 }
 
@@ -668,7 +668,7 @@ function renderGuideView() {
   $('prevStepBtn').disabled = state.currentStepIndex === 0;
   const isLastPlanned = state.currentStepIndex >= state.roadmap.length - 1;
   $('earlySynthesizeBtn').classList.toggle('hidden', state.currentStepIndex === 0 || isLastPlanned);
-  $('nextStepBtn').textContent = isLastPlanned ? '生成最终提示词 ✨' : '下一步 →';
+  $('nextStepBtn').textContent = isLastPlanned ? '生成最终提示词 →' : '下一步 →';
 }
 
 function renderOptionSelectionState() {
@@ -1071,17 +1071,17 @@ function bindEvents() {
 
   // Category chips
   $('categoryChips').addEventListener('click', (e) => {
-    const btn = e.target.closest('.chip');
+    const btn = e.target.closest('.tab-chip');
     if (!btn) return;
     state.category = btn.dataset.category;
-    $('categoryChips').querySelectorAll('.chip').forEach((c) => {
+    $('categoryChips').querySelectorAll('.tab-chip').forEach((c) => {
       c.classList.toggle('active', c === btn);
     });
   });
 
   // Examples
   $('exampleList').addEventListener('click', (e) => {
-    const btn = e.target.closest('.example-chip');
+    const btn = e.target.closest('.example-item');
     if (!btn) return;
     $('requirementInput').value = btn.dataset.example;
     $('requirementInput').focus();
@@ -1157,7 +1157,7 @@ function bindEvents() {
   });
 
   $('refineChips').addEventListener('click', (e) => {
-    const btn = e.target.closest('.chip');
+    const btn = e.target.closest('.tab-chip');
     if (!btn) return;
     applyRefine(btn.dataset.refine);
   });

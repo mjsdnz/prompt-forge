@@ -1,121 +1,139 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Prompt Forge · 提示词引导精化器</title>
+  <title>Prompt Forge — 提示词引导精化器</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- Top Header -->
+    <!-- Compact Precision Topbar (48px, Linear / Notion style) -->
     <header class="topbar">
-      <div class="brand" id="brandHome" title="返回首页">
-        <div class="brand-mark">PF</div>
-        <div>
-          <div class="brand-title">Prompt Forge</div>
-          <div class="brand-sub">渐进式提示词精化工作台 · 统一 CLI 驱动</div>
-        </div>
+      <div class="topbar-left">
+        <button class="brand" id="brandHome" type="button" title="返回首页">
+          <span class="brand-mark" aria-hidden="true">PF</span>
+          <span class="brand-title">Prompt Forge</span>
+        </button>
+        <span class="topbar-divider" aria-hidden="true"></span>
+        <span class="topbar-context">提示词精化工作台</span>
       </div>
 
       <div class="topbar-actions">
-        <button class="provider-pill" id="openProviderBtn" type="button" title="切换或配置 AI 接入">
+        <button class="provider-trigger" id="openProviderBtn" type="button" title="切换或配置 AI 接入">
           <span class="status-dot" id="activeProviderDot"></span>
-          <span class="provider-pill-label" id="activeProviderLabel">加载配置中...</span>
-          <span class="provider-pill-type" id="activeProviderType">CLI</span>
-          <span class="pill-caret">▾</span>
+          <span class="provider-trigger-label" id="activeProviderLabel">加载中...</span>
+          <span class="provider-trigger-type" id="activeProviderType">CLI</span>
+          <span class="caret" aria-hidden="true">▾</span>
         </button>
-        <button class="icon-btn" id="themeToggleBtn" type="button" title="切换浅色 / 深色主题">☀</button>
-        <button class="btn btn-ghost" id="openHistoryBtn" type="button">历史记录</button>
-        <button class="btn btn-secondary" id="newSessionBtn" type="button">新建引导</button>
+        <button class="icon-btn" id="themeToggleBtn" type="button" title="切换浅色 / 深色主题" aria-label="切换主题">☾</button>
+        <button class="btn btn-ghost btn-sm" id="openHistoryBtn" type="button">历史记录</button>
+        <button class="btn btn-secondary btn-sm" id="newSessionBtn" type="button">新建</button>
       </div>
     </header>
 
-    <!-- Main Container -->
+    <!-- Main Unified Canvas -->
     <main class="main-content">
-      <!-- STAGE 0: Initial Requirement Input -->
+      <!-- STAGE 0: Document-style Requirement Composer -->
       <section class="stage stage-start" id="stageStart">
-        <!-- Smart Onboarding Banner (shown when active provider isn't ready) -->
-        <div class="onboarding-banner hidden" id="onboardingBanner">
-          <div class="onboarding-left">
+        <!-- Smart Onboarding Notice (flat hairline bar, no heavy banner box) -->
+        <div class="onboarding-bar hidden" id="onboardingBanner" role="status">
+          <div class="onboarding-copy">
             <div class="onboarding-title" id="onboardingTitle">尚未完成 AI 接入配置</div>
             <div class="onboarding-desc" id="onboardingDesc">选择本机已检测到的命令行工具，或填写任意 API Key 即可开始。</div>
           </div>
           <div class="onboarding-actions" id="onboardingActions"></div>
         </div>
 
-        <div class="hero">
-          <span class="hero-badge">不生成成品 · 专注打磨高质量提示词</span>
-          <h1>把模糊的想法，一步步选出精准提示词</h1>
-          <p class="hero-desc">
-            先写下你笼统或初步的需求，AI 会为你拆解关键维度，通过多轮卡片选择题逐步澄清细节，最终合成可直接复制给任意 AI 使用的专业提示词。
+        <header class="page-header">
+          <div class="page-eyebrow">PROMPT SPECIFICATION STUDIO</div>
+          <h1 class="page-title">从模糊想法，逐步收敛为精准提示词</h1>
+          <p class="page-desc">
+            输入初步需求，系统将拆解关键维度并通过多轮选择题澄清边界，最终输出可直接交付给任意大模型的结构化提示词。
           </p>
-        </div>
+        </header>
 
-        <div class="card start-card">
-          <div class="field-label-row">
-            <label for="requirementInput" class="field-label">你的原始需求</label>
-            <span class="field-hint">支持极简想法，也支持贴入已有提示词草稿继续精化</span>
+        <!-- Flat Composer Surface (no nested cards, no diffuse shadow) -->
+        <div class="composer">
+          <div class="composer-header">
+            <label for="requirementInput" class="section-label">原始需求</label>
+            <span class="meta-hint">越笼统越适合，也支持贴入草稿继续精化</span>
           </div>
+
           <textarea
             id="requirementInput"
+            class="composer-textarea"
             rows="4"
-            placeholder="例如：帮我写一个贪吃蛇小游戏 / 写一篇关于手冲咖啡的小红书文案 / 帮我重构一段老旧的后端代码..."
+            placeholder="描述你想让 AI 完成的任务，例如：帮我做一个贪吃蛇游戏 / 写一篇关于极简桌面搭建的小红书文案..."
           ></textarea>
 
-          <div class="category-row">
-            <span class="mini-label">任务领域</span>
-            <div class="chip-group" id="categoryChips">
-              <button type="button" class="chip active" data-category="auto">自动识别</button>
-              <button type="button" class="chip" data-category="coding">编程开发</button>
-              <button type="button" class="chip" data-category="writing">文案写作</button>
-              <button type="button" class="chip" data-category="image">AI 绘图</button>
-              <button type="button" class="chip" data-category="analysis">分析研究</button>
-              <button type="button" class="chip" data-category="roleplay">角色/智能体</button>
+          <div class="composer-meta-row">
+            <span class="row-label">领域</span>
+            <div class="segmented-inline" id="categoryChips" role="group" aria-label="任务领域">
+              <button type="button" class="tab-chip active" data-category="auto">自动识别</button>
+              <button type="button" class="tab-chip" data-category="coding">编程开发</button>
+              <button type="button" class="tab-chip" data-category="writing">文案写作</button>
+              <button type="button" class="tab-chip" data-category="image">AI 绘图</button>
+              <button type="button" class="tab-chip" data-category="analysis">分析研究</button>
+              <button type="button" class="tab-chip" data-category="roleplay">角色设定</button>
             </div>
           </div>
 
-          <div class="examples-row">
-            <span class="mini-label">试试示例</span>
-            <div class="example-list" id="exampleList">
-              <button type="button" class="example-chip" data-example="帮我做一个贪吃蛇游戏">帮我做一个贪吃蛇游戏</button>
-              <button type="button" class="example-chip" data-example="写一篇关于极简桌面搭建的小红书种草文案">极简桌面小红书种草文案</button>
-              <button type="button" class="example-chip" data-example="帮我设计一个严格的代码审查专家提示词">代码审查专家提示词</button>
-              <button type="button" class="example-chip" data-example="画一张雨夜赛博朋克中式茶馆的宣传海报">赛博朋克中式茶馆海报</button>
-            </div>
-          </div>
-
-          <div class="start-footer">
+          <div class="composer-footer">
             <div class="cli-note">
-              统一 CLI 驱动：<code>node bin/ai-cli.js call</code> · 按 <kbd>Ctrl</kbd>+<kbd>Enter</kbd> 快速开始
+              统一 CLI 引擎 <code>node bin/ai-cli.js call</code> · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> 开始
             </div>
-            <button class="btn btn-primary btn-lg" id="startGuideBtn" type="button">
+            <button class="btn btn-primary" id="startGuideBtn" type="button">
               开始引导精化 →
+            </button>
+          </div>
+        </div>
+
+        <!-- Examples as clean hairline list -->
+        <div class="examples-section">
+          <div class="section-label">快速示例</div>
+          <div class="example-grid" id="exampleList">
+            <button type="button" class="example-item" data-example="帮我做一个贪吃蛇游戏">
+              <span class="example-tag">编程</span>
+              <span class="example-text">帮我做一个贪吃蛇游戏</span>
+            </button>
+            <button type="button" class="example-item" data-example="写一篇关于极简桌面搭建的小红书种草文案">
+              <span class="example-tag">文案</span>
+              <span class="example-text">极简桌面搭建小红书种草文案</span>
+            </button>
+            <button type="button" class="example-item" data-example="帮我设计一个严格的代码审查专家提示词">
+              <span class="example-tag">角色</span>
+              <span class="example-text">严格的代码审查专家提示词</span>
+            </button>
+            <button type="button" class="example-item" data-example="画一张雨夜赛博朋克中式茶馆的宣传海报">
+              <span class="example-tag">绘图</span>
+              <span class="example-text">雨夜赛博朋克中式茶馆宣传海报</span>
             </button>
           </div>
         </div>
       </section>
 
-      <!-- STAGE 1: Guided Step-by-Step Selection -->
+      <!-- STAGE 1: Hairline Split Guided Workspace -->
       <section class="stage stage-guide hidden" id="stageGuide">
-        <!-- Progress Header -->
-        <div class="roadmap-wrap">
+        <!-- Precision Progress Strip -->
+        <div class="roadmap-strip">
+          <div class="roadmap-bar" id="roadmapBar"></div>
           <div class="progress-track">
             <div class="progress-fill" id="progressFill" style="width: 20%"></div>
           </div>
-          <div class="roadmap-bar" id="roadmapBar"></div>
         </div>
 
-        <div class="guide-layout">
-          <!-- Left: Active Question Card -->
-          <div class="guide-main">
-            <div class="understanding-banner" id="understandingBanner"></div>
+        <div class="split-workspace">
+          <!-- Left: Flat Document Flow Question Area -->
+          <div class="workspace-main">
+            <div class="understanding-line" id="understandingBanner"></div>
 
-            <div class="card question-card">
+            <div class="question-block">
               <div class="question-meta">
-                <span class="dimension-badge" id="stepDimensionBadge">维度</span>
-                <span class="mode-badge" id="stepModeBadge">单选</span>
-                <span class="shortcut-hint">快捷键：<kbd>1</kbd>-<kbd>6</kbd> 选择 · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> 下一步</span>
+                <span class="step-index-label" id="stepDimensionBadge">步骤 1</span>
+                <span class="meta-sep">·</span>
+                <span class="mode-text" id="stepModeBadge">单选</span>
+                <span class="shortcut-hint"><kbd>1</kbd>–<kbd>6</kbd> 选择 · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> 继续</span>
               </div>
 
               <h2 class="question-title" id="stepQuestionTitle">正在生成引导问题...</h2>
@@ -123,23 +141,23 @@
 
               <div class="options-grid" id="optionsGrid"></div>
 
-              <div class="custom-input-box">
-                <label for="customAnswerInput" class="mini-label">自定义补充（可选，可与上方选项组合，也可只填这里）</label>
+              <div class="custom-input-block">
+                <label for="customAnswerInput" class="field-caption">自定义补充（可选，可与上方选项组合或单独填写）</label>
                 <input
                   type="text"
                   id="customAnswerInput"
-                  placeholder="没有完全符合的选项？直接补充你的想法..."
+                  placeholder="没有完全匹配的选项？直接输入具体要求..."
                 />
               </div>
 
-              <div class="question-actions">
+              <div class="action-bar">
                 <div class="actions-left">
                   <button class="btn btn-ghost" id="prevStepBtn" type="button">← 上一步</button>
-                  <button class="btn btn-ghost" id="skipStepBtn" type="button">跳过此步</button>
+                  <button class="btn btn-ghost" id="skipStepBtn" type="button">跳过</button>
                 </div>
                 <div class="actions-right">
                   <button class="btn btn-secondary hidden" id="earlySynthesizeBtn" type="button">
-                    提前生成提示词
+                    提前合成
                   </button>
                   <button class="btn btn-primary" id="nextStepBtn" type="button">
                     下一步 →
@@ -149,126 +167,126 @@
             </div>
           </div>
 
-          <!-- Right: Live Specification Sidebar -->
-          <aside class="guide-sidebar">
-            <div class="card spec-card">
-              <div class="spec-header">
-                <h3>已精化的需求轮廓</h3>
-                <span class="spec-count" id="specCount">0 项选择</span>
+          <!-- Right: Flat Hairline Specification Rail (No Card-in-Card) -->
+          <aside class="workspace-rail">
+            <div class="rail-section">
+              <div class="rail-header">
+                <span class="section-label">需求轮廓</span>
+                <span class="rail-count" id="specCount">0 项</span>
               </div>
-              <div class="spec-origin">
-                <div class="mini-label">原始需求</div>
+              <div class="rail-origin">
+                <div class="field-caption">原始需求</div>
                 <p id="specOriginText"></p>
               </div>
+            </div>
+
+            <div class="rail-section">
+              <div class="field-caption">已确认维度</div>
               <div class="spec-list" id="specList">
-                <div class="empty-muted">你每完成一步选择，都会实时沉淀在这里。</div>
+                <div class="empty-muted">每完成一步选择，都会实时记录在这里。</div>
               </div>
             </div>
           </aside>
         </div>
       </section>
 
-      <!-- STAGE 2: Final Prompt Result -->
+      <!-- STAGE 2: Hairline Split Result Workbench -->
       <section class="stage stage-result hidden" id="stageResult">
-        <div class="result-header">
-          <div>
-            <span class="hero-badge">最终提示词已生成</span>
+        <div class="result-topbar">
+          <div class="result-heading">
+            <div class="page-eyebrow">FINAL PROMPT SPECIFICATION</div>
             <h2 id="resultTitle">精化后的提示词</h2>
             <p class="result-summary" id="resultSummary"></p>
           </div>
           <div class="result-top-actions">
-            <button class="btn btn-secondary" id="toggleCompareBtn" type="button">对比原需求</button>
-            <button class="btn btn-secondary" id="deepDiveBtn" type="button">+ 再深挖一步</button>
-            <button class="btn btn-ghost" id="backToGuideBtn" type="button">返回修改选择</button>
+            <button class="btn btn-secondary btn-sm" id="toggleCompareBtn" type="button">对比原需求</button>
+            <button class="btn btn-secondary btn-sm" id="deepDiveBtn" type="button">+ 再深挖一步</button>
+            <button class="btn btn-ghost btn-sm" id="backToGuideBtn" type="button">返回修改</button>
           </div>
         </div>
 
-        <div class="result-layout">
-          <div class="result-main">
-            <div class="card prompt-card">
-              <div class="prompt-toolbar">
-                <div class="toolbar-group">
-                  <span class="mini-label">结构风格</span>
-                  <div class="segmented" id="styleSegmented">
-                    <button type="button" class="seg-btn active" data-style="structured">Markdown 结构</button>
-                    <button type="button" class="seg-btn" data-style="xml">XML 标签</button>
-                    <button type="button" class="seg-btn" data-style="concise">精简版</button>
-                    <button type="button" class="seg-btn" data-style="system">System 模板</button>
-                  </div>
+        <div class="split-workspace">
+          <!-- Left: Editor + Refine -->
+          <div class="workspace-main">
+            <div class="editor-toolbar">
+              <div class="toolbar-left">
+                <div class="segmented" id="styleSegmented" role="group" aria-label="输出结构风格">
+                  <button type="button" class="seg-btn active" data-style="structured">Markdown</button>
+                  <button type="button" class="seg-btn" data-style="xml">XML 标签</button>
+                  <button type="button" class="seg-btn" data-style="concise">精简版</button>
+                  <button type="button" class="seg-btn" data-style="system">System 模板</button>
                 </div>
-                <div class="toolbar-group">
-                  <span class="mini-label">语言</span>
-                  <div class="segmented" id="langSegmented">
-                    <button type="button" class="seg-btn active" data-lang="zh">中文</button>
-                    <button type="button" class="seg-btn" data-lang="en">English</button>
-                  </div>
-                </div>
-                <div class="toolbar-actions">
-                  <button class="btn btn-secondary btn-sm" id="exportMdBtn" type="button">导出 .md</button>
-                  <button class="btn btn-primary btn-sm" id="copyPromptBtn" type="button">复制提示词</button>
+                <div class="segmented" id="langSegmented" role="group" aria-label="输出语言">
+                  <button type="button" class="seg-btn active" data-lang="zh">中文</button>
+                  <button type="button" class="seg-btn" data-lang="en">EN</button>
                 </div>
               </div>
-
-              <!-- Optional Variable Filler (auto-shown when {{var}} detected) -->
-              <div class="vars-panel hidden" id="varsPanel">
-                <div class="vars-header">
-                  <span class="mini-label">检测到可复用模板变量（填写后可一键复制填充版）</span>
-                  <button class="btn btn-secondary btn-sm" id="copyFilledVarsBtn" type="button">复制填充后提示词</button>
-                </div>
-                <div class="vars-grid" id="varsGrid"></div>
-              </div>
-
-              <!-- Compare vs Single Editor -->
-              <div class="compare-grid" id="promptCompareGrid">
-                <div class="compare-origin hidden" id="compareOriginPane">
-                  <div class="compare-pane-title">原始模糊需求</div>
-                  <div class="compare-origin-body" id="compareOriginText"></div>
-                </div>
-                <div class="compare-final">
-                  <div class="compare-pane-title hidden" id="compareFinalTitle">精化后的最终提示词</div>
-                  <textarea id="finalPromptOutput" class="prompt-textarea" rows="16"></textarea>
-                </div>
-              </div>
-
-              <div class="prompt-footer-meta">
-                <span id="resultMetaInfo"></span>
-                <span id="promptStatsInfo"></span>
+              <div class="toolbar-right">
+                <button class="btn btn-secondary btn-sm" id="exportMdBtn" type="button">导出 .md</button>
+                <button class="btn btn-primary btn-sm" id="copyPromptBtn" type="button">复制提示词</button>
               </div>
             </div>
 
-            <!-- Quick Refine -->
-            <div class="card refine-card">
-              <div class="mini-label">按需微调这条提示词</div>
-              <div class="chip-group refine-chips" id="refineChips">
-                <button type="button" class="chip" data-refine="保留核心意图，大幅压缩字数，使指令更简洁有力">更简洁精炼</button>
-                <button type="button" class="chip" data-refine="补充更严格的边界条件、禁止事项和质量自检标准">补充边界与禁忌</button>
-                <button type="button" class="chip" data-refine="增加清晰的输出格式模板和 1 个高质量 Few-shot 示例占位">加入输出模板与示例</button>
-                <button type="button" class="chip" data-refine="增强专家角色设定与分步思考（Chain-of-Thought）引导">增强专家思考引导</button>
+            <!-- Auto-detected Template Variables -->
+            <div class="vars-panel hidden" id="varsPanel">
+              <div class="vars-header">
+                <span class="field-caption">检测到模板变量 · 填入后可直接复制实例化文本</span>
+                <button class="btn btn-secondary btn-sm" id="copyFilledVarsBtn" type="button">复制填充版</button>
+              </div>
+              <div class="vars-grid" id="varsGrid"></div>
+            </div>
+
+            <!-- Single or Split Compare Editor -->
+            <div class="compare-grid" id="promptCompareGrid">
+              <div class="compare-origin hidden" id="compareOriginPane">
+                <div class="pane-label">原始需求</div>
+                <div class="compare-origin-body" id="compareOriginText"></div>
+              </div>
+              <div class="compare-final">
+                <div class="pane-label hidden" id="compareFinalTitle">最终提示词</div>
+                <textarea id="finalPromptOutput" class="prompt-textarea" rows="17"></textarea>
+              </div>
+            </div>
+
+            <div class="editor-statusbar">
+              <span id="resultMetaInfo"></span>
+              <span id="promptStatsInfo" class="tabular"></span>
+            </div>
+
+            <!-- Inline Quick Refine Section -->
+            <div class="refine-section">
+              <div class="section-label">微调提示词</div>
+              <div class="refine-chips" id="refineChips">
+                <button type="button" class="tab-chip" data-refine="保留核心意图，大幅压缩字数，使指令更简洁有力">更简洁精炼</button>
+                <button type="button" class="tab-chip" data-refine="补充更严格的边界条件、禁止事项和质量自检标准">补充边界与禁忌</button>
+                <button type="button" class="tab-chip" data-refine="增加清晰的输出格式模板和 1 个高质量 Few-shot 示例占位">加入输出模板与示例</button>
+                <button type="button" class="tab-chip" data-refine="增强专家角色设定与分步思考（Chain-of-Thought）引导">增强专家思考引导</button>
               </div>
               <div class="refine-input-row">
                 <input
                   type="text"
                   id="customRefineInput"
-                  placeholder="输入自定义微调要求，例如：加上 Markdown 表格输出要求..."
+                  placeholder="输入微调要求，例如：要求以 Markdown 表格输出对比结论..."
                 />
                 <button class="btn btn-secondary" id="applyRefineBtn" type="button">应用微调</button>
               </div>
             </div>
           </div>
 
-          <aside class="result-sidebar">
-            <div class="card side-info-card">
-              <h3>融入的关键要素</h3>
-              <ul class="bullet-list" id="resultHighlights"></ul>
+          <!-- Right: Flat Metadata Rail -->
+          <aside class="workspace-rail">
+            <div class="rail-section">
+              <div class="section-label">融入的关键要素</div>
+              <ul class="rail-list" id="resultHighlights"></ul>
             </div>
 
-            <div class="card side-info-card">
-              <h3>使用建议</h3>
-              <ul class="bullet-list" id="resultTips"></ul>
+            <div class="rail-section">
+              <div class="section-label">使用建议</div>
+              <ul class="rail-list" id="resultTips"></ul>
             </div>
 
-            <div class="card side-info-card">
-              <h3>本次选择路径</h3>
+            <div class="rail-section">
+              <div class="section-label">本次选择路径</div>
               <div class="spec-list" id="resultChoicesList"></div>
             </div>
           </aside>
@@ -277,36 +295,38 @@
     </main>
   </div>
 
-  <!-- Loading Overlay -->
-  <div class="loading-overlay hidden" id="loadingOverlay">
+  <!-- Minimalist Loading Overlay -->
+  <div class="loading-overlay hidden" id="loadingOverlay" role="alert" aria-live="polite">
     <div class="loading-box">
-      <div class="spinner"></div>
-      <div class="loading-text" id="loadingText">正在通过统一 CLI 调用 AI...</div>
-      <div class="loading-timer" id="loadingTimer">已用时 0.0s</div>
+      <div class="spinner" aria-hidden="true"></div>
+      <div class="loading-copy">
+        <div class="loading-text" id="loadingText">正在通过统一 CLI 调用 AI...</div>
+        <div class="loading-timer tabular" id="loadingTimer">已用时 0.0s</div>
+      </div>
     </div>
   </div>
 
-  <!-- Provider Settings Modal -->
-  <div class="modal-backdrop hidden" id="providerModal">
-    <div class="modal modal-wide">
+  <!-- Provider Center Modal -->
+  <div class="modal-backdrop hidden" id="providerModal" role="dialog" aria-modal="true" aria-label="AI 接入中心">
+    <div class="modal">
       <div class="modal-header">
         <div>
-          <h3>AI 接入中心（统一 CLI 驱动）</h3>
-          <p class="modal-sub">自动探测本机 CLI 与环境变量；无论 API 还是本地命令，底层均通过统一 CLI 接口调度</p>
+          <h3>AI 接入中心</h3>
+          <p class="modal-sub">统一 CLI 协议调度 · 自动探测本机命令与环境变量</p>
         </div>
         <div class="modal-header-actions">
-          <button class="btn btn-secondary btn-sm" id="rescanProvidersBtn" type="button">↻ 重新探测本机</button>
-          <button class="icon-btn" id="closeProviderModal" type="button">✕</button>
+          <button class="btn btn-secondary btn-sm" id="rescanProvidersBtn" type="button">↻ 重新探测</button>
+          <button class="icon-btn" id="closeProviderModal" type="button" aria-label="关闭">✕</button>
         </div>
       </div>
 
-      <!-- Quick Ready Bar -->
+      <!-- Detected Ready Strip -->
       <div class="detected-bar" id="detectedBar"></div>
 
-      <div class="modal-body provider-layout">
-        <!-- Left List -->
+      <div class="provider-layout">
+        <!-- Left Sidebar List -->
         <div class="provider-list-pane">
-          <button class="btn btn-primary btn-block" id="addCustomProviderBtn" type="button">
+          <button class="btn btn-secondary btn-block btn-sm" id="addCustomProviderBtn" type="button">
             + 新增自定义接入
           </button>
           <div class="provider-list" id="providerList"></div>
@@ -314,21 +334,20 @@
 
         <!-- Right Editor -->
         <div class="provider-editor-pane">
-          <!-- Quick Template Picker when creating new -->
           <div class="quick-templates hidden" id="quickTemplates">
-            <div class="mini-label">快速选择自定义模板</div>
+            <div class="field-caption">选择自定义模板</div>
             <div class="template-grid">
               <button type="button" class="template-card" data-tpl="openai-compat">
                 <strong>OpenAI 兼容 API</strong>
-                <span>支持中转站、vLLM、OneAPI 等</span>
+                <span>中转站 / vLLM / OneAPI</span>
               </button>
               <button type="button" class="template-card" data-tpl="local-cli">
                 <strong>本地 CLI 命令</strong>
-                <span>调用任意本机 AI 命令行工具</span>
+                <span>agy / claude / ollama</span>
               </button>
               <button type="button" class="template-card" data-tpl="gemini-api">
                 <strong>Gemini 原生 API</strong>
-                <span>Google 官方 REST 接口</span>
+                <span>Google 官方 REST</span>
               </button>
             </div>
           </div>
@@ -339,25 +358,25 @@
             <div class="form-row-2">
               <div class="form-field">
                 <label for="provName">配置名称</label>
-                <input type="text" id="provName" required placeholder="例如：我的 DeepSeek / 本地 agy" />
+                <input type="text" id="provName" required placeholder="例如：DeepSeek / 本地 agy" />
               </div>
               <div class="form-field">
                 <label for="provType">接入类型</label>
                 <select id="provType">
-                  <option value="openai-compat">OpenAI 兼容 API（OpenAI/DeepSeek/通义/中转等）</option>
+                  <option value="openai-compat">OpenAI 兼容 API</option>
                   <option value="gemini-api">Google Gemini 官方 API</option>
-                  <option value="local-cli">本地 CLI 指令（agy / claude / gemini / ollama / 自定义）</option>
+                  <option value="local-cli">本地 CLI 指令</option>
                 </select>
               </div>
             </div>
 
             <div class="form-field">
-              <label for="provDesc">说明</label>
-              <input type="text" id="provDesc" placeholder="简短备注用途" />
+              <label for="provDesc">备注说明</label>
+              <input type="text" id="provDesc" placeholder="简短描述用途" />
             </div>
 
             <!-- API Fields -->
-            <div id="apiFieldsGroup">
+            <div id="apiFieldsGroup" class="field-stack">
               <div class="form-field">
                 <label for="provBaseUrl">API Base URL</label>
                 <input type="text" id="provBaseUrl" placeholder="https://api.deepseek.com/v1" />
@@ -377,31 +396,31 @@
               <div class="form-field">
                 <div class="field-label-row">
                   <label for="provApiKey">API Key</label>
-                  <span class="field-hint" id="provKeyStatusHint"></span>
+                  <span class="meta-hint" id="provKeyStatusHint"></span>
                 </div>
-                <input type="password" id="provApiKey" placeholder="留空则保持已保存的 Key 或读取环境变量" autocomplete="off" />
+                <input type="password" id="provApiKey" placeholder="留空则保持已保存 Key 或读取环境变量" autocomplete="off" />
               </div>
 
-              <div class="form-check">
+              <label class="form-check">
                 <input type="checkbox" id="provRequireKey" checked />
-                <label for="provRequireKey">要求必须提供 API Key（本地 Ollama 等免密服务可取消勾选）</label>
-              </div>
+                <span>要求提供 API Key（本地免密服务如 Ollama 可取消勾选）</span>
+              </label>
             </div>
 
             <!-- Local CLI Fields -->
-            <div id="cliFieldsGroup" class="hidden">
+            <div id="cliFieldsGroup" class="field-stack hidden">
               <div class="detected-path-box hidden" id="detectedPathBox"></div>
 
               <div class="form-row-2">
                 <div class="form-field">
                   <label for="provCommand">可执行命令 (Command)</label>
-                  <input type="text" id="provCommand" placeholder="例如：agy、claude、gemini、ollama" />
+                  <input type="text" id="provCommand" placeholder="agy / claude / gemini / ollama" />
                 </div>
                 <div class="form-field">
                   <label for="provInputMode">提示词传入方式</label>
                   <select id="provInputMode">
-                    <option value="stdin">标准输入 stdin（适合 claude / ollama 等）</option>
-                    <option value="args">命令行参数 args（适合 agy / codex，配合 {{full_prompt}}）</option>
+                    <option value="stdin">标准输入 stdin（claude / ollama）</option>
+                    <option value="args">命令行参数 args（agy / codex）</option>
                   </select>
                 </div>
               </div>
@@ -418,16 +437,15 @@
               </div>
 
               <div class="form-field">
-                <label for="provArgs">命令参数（每行一个参数，支持 {{full_prompt}}、{{prompt}}、{{system}}、{{model}}）</label>
+                <label for="provArgs">命令参数（每行一个，支持 {{full_prompt}}、{{prompt}}、{{system}}、{{model}}）</label>
                 <textarea id="provArgs" rows="3" placeholder="-p&#10;{{full_prompt}}&#10;--output-format&#10;text"></textarea>
               </div>
             </div>
 
-            <!-- Unified CLI Command Preview -->
             <div class="cli-preview-box hidden" id="cliPreviewBox">
               <div class="cli-preview-top">
-                <span class="mini-label">等效统一 CLI 调用命令</span>
-                <button class="btn btn-ghost btn-sm" id="copyCliCmdBtn" type="button">复制命令</button>
+                <span class="field-caption">等效统一 CLI 调用命令</span>
+                <button class="btn btn-ghost btn-sm" id="copyCliCmdBtn" type="button">复制</button>
               </div>
               <code id="cliPreviewCmd"></code>
             </div>
@@ -436,13 +454,13 @@
 
             <div class="editor-actions">
               <div class="actions-left">
-                <button class="btn btn-secondary" id="testProviderBtn" type="button">测试连通性</button>
-                <button class="btn btn-ghost hidden" id="resetPresetBtn" type="button">重置默认</button>
-                <button class="btn btn-danger hidden" id="deleteProviderBtn" type="button">删除</button>
+                <button class="btn btn-secondary btn-sm" id="testProviderBtn" type="button">测试连通性</button>
+                <button class="btn btn-ghost btn-sm hidden" id="resetPresetBtn" type="button">重置默认</button>
+                <button class="btn btn-danger btn-sm hidden" id="deleteProviderBtn" type="button">删除</button>
               </div>
               <div class="actions-right">
-                <button class="btn btn-secondary" id="saveProviderBtn" type="submit">仅保存</button>
-                <button class="btn btn-primary" id="saveAndUseBtn" type="button">保存并设为当前</button>
+                <button class="btn btn-secondary btn-sm" id="saveProviderBtn" type="submit">仅保存</button>
+                <button class="btn btn-primary btn-sm" id="saveAndUseBtn" type="button">保存并设为当前</button>
               </div>
             </div>
           </form>
@@ -452,21 +470,21 @@
   </div>
 
   <!-- History Drawer -->
-  <div class="drawer-backdrop hidden" id="historyDrawer">
+  <div class="drawer-backdrop hidden" id="historyDrawer" role="dialog" aria-modal="true" aria-label="历史记录">
     <div class="drawer">
       <div class="modal-header">
         <div>
-          <h3>历史提示词记录</h3>
-          <p class="modal-sub">保存在本地 data/history.json，点击可重新打开</p>
+          <h3>历史记录</h3>
+          <p class="modal-sub">本地存储于 data/history.json</p>
         </div>
-        <button class="icon-btn" id="closeHistoryDrawer" type="button">✕</button>
+        <button class="icon-btn" id="closeHistoryDrawer" type="button" aria-label="关闭">✕</button>
       </div>
       <div class="drawer-body" id="historyList"></div>
     </div>
   </div>
 
-  <!-- Toast -->
-  <div class="toast hidden" id="toast"></div>
+  <!-- Minimalist Toast -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
   <script type="module" src="/app.js"></script>
 </body>
