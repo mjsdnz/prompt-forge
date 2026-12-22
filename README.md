@@ -8,7 +8,8 @@
 - **统一 CLI 接口驱动**：所有 AI 调用（无论是远程官方 API、第三方中转，还是本地 `claude` / `gemini` / `ollama` 等 CLI 命令）全部通过统一的 `bin/ai-cli.js` 接口调度。
 - **内置常用预置 + 完全自定义**：
   - 预置 API：DeepSeek、OpenAI、Google Gemini 官方 API、通义千问 (DashScope)、智谱 GLM、硅基流动 (SiliconFlow)、Ollama 本地 API。
-  - 预置本地 CLI：`agy`（Google Antigravity CLI）、`claude`、`gemini`、`ollama`。
+  - 预置本地 CLI：`agy`（Google Antigravity CLI）、`codex`、`claude`、`gemini`、`ollama`。
+  - **Windows 应用目录自动探测**：即使 `codex`、`agy` 等命令未加入系统 `PATH`，也会自动扫描常见包管理器目录（npm/pnpm/bun/cargo/scoop/WinGet）、Windows 应用安装目录（`Programs` / `Program Files`）、IDE 扩展内置目录（VS Code / Cursor / Antigravity）、注册表 `App Paths` 与 MSIX 应用包并直接启动。
   - 支持在网页或命令行随时新增、修改、测试自定义 API 或自定义本地 CLI 命令。
 - **动态多轮引导**：
   - 先规划 4~5 个贴合当前任务的精化维度，再根据你每一步的选择动态生成下一步选项。
