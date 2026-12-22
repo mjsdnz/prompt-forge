@@ -4,35 +4,38 @@ setlocal
 cd /d "%~dp0"
 
 echo ========================================
-echo   Prompt Forge - 提示词引导精化器
+echo   Prompt Forge - Guided Prompt Studio
 echo ========================================
 echo.
 
 where node >nul 2>nul
-if errorlevel 1 (
-    echo [错误] 未检测到 Node.js，请先安装 Node.js (建议 v20+): https://nodejs.org/
-    pause
-    exit /b 1
-)
+if errorlevel 1 goto :no_node
 
-if not exist "node_modules" (
-    echo [首次启动] 正在自动安装依赖...
-    call npm install
-    if errorlevel 1 (
-        echo [错误] 依赖安装失败，请检查网络连接后重试。
-        pause
-        exit /b 1
-    )
-)
+if exist "node_modules" goto :run_app
+echo [Init] Installing dependencies...
+call npm install
+if errorlevel 1 goto :install_fail
 
-echo 正在启动本地服务并打开浏览器...
-echo （关闭此窗口即可停止服务）
+:run_app
+echo Starting local server and opening browser...
+echo Close this window to stop the server.
 echo.
 node src/server/app.js --open
+if errorlevel 1 goto :run_fail
+goto :eof
 
-if errorlevel 1 (
-    echo.
-    echo [提示] 服务异常退出，请查看上方错误信息。
-    pause
-)
-endlocal
+:no_node
+echo [Error] Node.js not found. Please install Node.js v20+ from https://nodejs.org/
+pause
+exit /b 1
+
+:install_fail
+echo [Error] npm install failed. Please check your network and try again.
+pause
+exit /b 1
+
+:run_fail
+echo.
+echo [Error] Server exited unexpectedly. See details above.
+pause
+exit /b 1

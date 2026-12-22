@@ -4,22 +4,25 @@ setlocal
 cd /d "%~dp0"
 
 where node >nul 2>nul
-if errorlevel 1 (
-    echo [错误] 未检测到 Node.js，请先安装 Node.js (建议 v20+): https://nodejs.org/
-    pause
-    exit /b 1
-)
+if errorlevel 1 goto :no_node
 
-if not exist "node_modules" (
-    echo [首次启动] 正在自动安装依赖...
-    call npm install
-    if errorlevel 1 (
-        pause
-        exit /b 1
-    )
-)
+if exist "node_modules" goto :run_guide
+echo [Init] Installing dependencies...
+call npm install
+if errorlevel 1 goto :install_fail
 
+:run_guide
 node bin/ai-cli.js guide
 echo.
 pause
-endlocal
+goto :eof
+
+:no_node
+echo [Error] Node.js not found. Please install Node.js v20+ from https://nodejs.org/
+pause
+exit /b 1
+
+:install_fail
+echo [Error] npm install failed. Please check your network and try again.
+pause
+exit /b 1
