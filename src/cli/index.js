@@ -4,7 +4,9 @@ import {
   getProviders,
   setActiveProviderId,
   upsertProvider,
-  deleteProvider
+  deleteProvider,
+  getSecurityStatus,
+  getAppVersion
 } from '../config/store.js';
 import { runProviderCall } from './runner.js';
 
@@ -38,7 +40,7 @@ async function readStdinAll() {
 }
 
 function printHelp() {
-  console.log(`Prompt Forge 统一 AI CLI 接口
+  console.log(`Prompt Forge v${getAppVersion()} 统一 AI CLI 接口
 
 用法:
   node bin/ai-cli.js call --prompt "你好" [--provider <id>] [--system "..."] [--json] [--raw]
@@ -46,9 +48,11 @@ function printHelp() {
   node bin/ai-cli.js test [--provider <id>]            # 测试当前或指定 AI 接入是否连通
   node bin/ai-cli.js providers list                    # 查看所有预置和自定义 AI 接入
   node bin/ai-cli.js providers use <id>                # 切换默认 AI 接入
-  node bin/ai-cli.js providers add --json '<json>'     # 添加或更新自定义 AI 接入
+  node bin/ai-cli.js providers add --json '<json>'     # 添加或更新自定义 AI 接入（API Key 自动加密存储）
   node bin/ai-cli.js providers remove <id>             # 删除自定义 AI 接入
+  node bin/ai-cli.js security status                   # 查看本地 API Key 加密状态
   node bin/ai-cli.js guide [--provider <id>]           # 在终端启动交互式提示词引导生成
+  node bin/ai-cli.js --version                         # 查看当前版本
 `);
 }
 
@@ -272,6 +276,11 @@ export async function runCli(argv = process.argv.slice(2)) {
   const { positionals, flags } = parseArgs(argv);
   const cmd = positionals[0];
 
+  if (flags.version || argv.includes('-v')) {
+    console.log(`Prompt Forge v${getAppVersion()}`);
+    return;
+  }
+
   if (!cmd || cmd === 'help' || flags.help) {
     printHelp();
     return;
@@ -284,6 +293,10 @@ export async function runCli(argv = process.argv.slice(2)) {
       await handleTest(flags);
     } else if (cmd === 'providers') {
       handleProviders(positionals, flags);
+    } else if (cmd === 'security') {
+      // Ensure config is loaded/migrated first
+      getProviders();
+      console.log(JSON.stringify({ ok: true, version: getAppVersion(), ...getSecurityStatus() }, null, 2));
     } else if (cmd === 'guide') {
       await handleGuide(flags);
     } else {

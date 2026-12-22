@@ -250,8 +250,58 @@ test('OpenAI-compatible adapter works through Unified CLI against mock HTTP endp
     assert.equal(json.ok, true);
     assert.equal(json.content, 'OK');
     assert.equal(json.model, 'mock-gpt');
+
+    // Verify API key is encrypted at rest on disk (never plaintext)
+    const rawDisk = fs.readFileSync(path.join(dataDir, 'providers.json'), 'utf8');
+    assert.equal(rawDisk.includes('test-secret-key'), false, 'plaintext API key must never be stored on disk');
+    const diskJson = JSON.parse(rawDisk);
+    const savedMock = diskJson.providers.find((p) => p.id === 'mock-openai');
+    assert.ok(savedMock.apiKey.startsWith('enc:v1:'), 'stored API key must use enc:v1 AES-256-GCM format');
+
+    // Verify security status & version CLI
+    const secRes = await execFileAsync(process.execPath, [CLI_ENTRY, 'security', 'status'], { env });
+    const secJson = JSON.parse(secRes.stdout);
+    assert.equal(secJson.algorithm, 'AES-256-GCM');
+    assert.equal(secJson.plaintextKeyCount, 0);
+    assert.ok(secJson.encryptedKeyCount >= 1);
   } finally {
     mockServer.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('Auto-migrates legacy plaintext API keys on disk to AES-256-GCM ciphertext', async () => {
+  const dataDir = makeTempDir();
+  const env = { ...process.env, PROMPT_FORGE_DATA_DIR: dataDir };
+  try {
+    fs.writeFileSync(
+      path.join(dataDir, 'providers.json'),
+      JSON.stringify({
+        activeProviderId: 'deepseek',
+        providers: [
+          {
+            id: 'deepseek',
+            name: 'DeepSeek',
+            category: 'api',
+            type: 'openai-compat',
+            isPreset: true,
+            baseUrl: 'https://api.deepseek.com/v1',
+            model: 'deepseek-chat',
+            apiKey: 'sk-legacy-plaintext-1234567890'
+          }
+        ]
+      }),
+      'utf8'
+    );
+
+    const secRes = await execFileAsync(process.execPath, [CLI_ENTRY, 'security', 'status'], { env });
+    const secJson = JSON.parse(secRes.stdout);
+    assert.equal(secJson.plaintextKeyCount, 0);
+    assert.ok(secJson.encryptedKeyCount >= 1);
+
+    const rawAfter = fs.readFileSync(path.join(dataDir, 'providers.json'), 'utf8');
+    assert.equal(rawAfter.includes('sk-legacy-plaintext-1234567890'), false);
+  } finally {
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

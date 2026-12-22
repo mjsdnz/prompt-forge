@@ -14,6 +14,7 @@
         <button class="brand" id="brandHome" type="button" title="返回首页">
           <span class="brand-mark" aria-hidden="true">PF</span>
           <span class="brand-title">Prompt Forge</span>
+          <span class="version-tag tabular" id="appVersionTag">v1.0.1</span>
         </button>
         <span class="topbar-divider" aria-hidden="true"></span>
         <span class="topbar-context">提示词精化工作台</span>
@@ -311,7 +312,7 @@
       <div class="modal-header">
         <div>
           <h3>AI 接入中心</h3>
-          <p class="modal-sub">统一 CLI 协议调度 · 自动探测本机命令与环境变量</p>
+          <p class="modal-sub">统一 CLI 协议调度 · 自动探测本机命令 · API Key 本地 AES-256-GCM 加密存储</p>
         </div>
         <div class="modal-header-actions">
           <button class="btn btn-secondary btn-sm" id="rescanProvidersBtn" type="button">↻ 重新探测</button>
@@ -394,10 +395,13 @@
 
               <div class="form-field">
                 <div class="field-label-row">
-                  <label for="provApiKey">API Key</label>
-                  <span class="meta-hint" id="provKeyStatusHint"></span>
+                  <label for="provApiKey">API Key（本地加密保存）</label>
+                  <span class="key-meta-actions">
+                    <span class="meta-hint" id="provKeyStatusHint"></span>
+                    <button class="btn-link hidden" id="clearApiKeyBtn" type="button">清除 Key</button>
+                  </span>
                 </div>
-                <input type="password" id="provApiKey" placeholder="留空则保持已保存 Key 或读取环境变量" autocomplete="off" />
+                <input type="password" id="provApiKey" placeholder="留空则保持已加密保存的 Key 或读取环境变量" autocomplete="off" />
               </div>
 
               <label class="form-check">

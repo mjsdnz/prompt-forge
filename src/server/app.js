@@ -11,7 +11,9 @@ import {
   sanitizeProviderForClient,
   listHistory,
   addHistory,
-  deleteHistory
+  deleteHistory,
+  getSecurityStatus,
+  getAppVersion
 } from '../config/store.js';
 import { clearDetectionCache } from '../config/detect.js';
 import { invokeUnifiedCli, testProviderViaCli } from '../cli/client.js';
@@ -32,13 +34,24 @@ export function createApp() {
   app.use(express.static(PUBLIC_DIR));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'prompt-forge', timestamp: new Date().toISOString() });
+    res.json({
+      ok: true,
+      service: 'prompt-forge',
+      version: getAppVersion(),
+      security: getSecurityStatus(),
+      timestamp: new Date().toISOString()
+    });
   });
 
   // --- Provider management ---
   app.get('/api/providers', (_req, res) => {
     try {
-      res.json({ ok: true, ...getProviders({ sanitize: true }) });
+      res.json({
+        ok: true,
+        version: getAppVersion(),
+        security: getSecurityStatus(),
+        ...getProviders({ sanitize: true })
+      });
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });
     }
@@ -54,6 +67,8 @@ export function createApp() {
       const detectedClis = readyProviders.filter((p) => p.type === 'local-cli');
       res.json({
         ok: true,
+        version: getAppVersion(),
+        security: getSecurityStatus(),
         activeProviderId: data.activeProviderId,
         readyCount: readyProviders.length,
         detectedClis,
@@ -228,8 +243,9 @@ if (isMain) {
   listenWithFallback(app, initialPort, host)
     .then(({ port }) => {
       const url = `http://${host}:${port}`;
-      console.log(`\nPrompt Forge 已启动: ${url}`);
+      console.log(`\nPrompt Forge v${getAppVersion()} 已启动: ${url}`);
       console.log(`统一 CLI 入口: node bin/ai-cli.js --help`);
+      console.log(`API Key 存储: AES-256-GCM 本地加密`);
       console.log(`按 Ctrl+C 停止服务\n`);
       if (shouldOpen) {
         openBrowser(url);

@@ -90,6 +90,9 @@ async function loadProviders(refresh = false) {
   const data = await api(refresh ? '/api/providers/detect?refresh=1' : '/api/providers/detect');
   state.providers = data.providers || [];
   state.activeProviderId = data.activeProviderId || '';
+  if (data.version && $('appVersionTag')) {
+    $('appVersionTag').textContent = `v${data.version}`;
+  }
   renderActiveProviderPill();
   renderOnboardingBanner();
   if (!$('providerModal').classList.contains('hidden')) {
@@ -284,8 +287,9 @@ function selectProviderForEdit(id) {
   $('provApiKey').value = '';
   $('provRequireKey').checked = p.requireApiKey !== false;
   $('provKeyStatusHint').textContent = p.hasApiKey
-    ? `已保存: ${p.apiKeyMasked}`
+    ? `已加密保存 (AES-256-GCM): ${p.apiKeyMasked}`
     : (p.statusText || '尚未配置 Key');
+  $('clearApiKeyBtn').classList.toggle('hidden', !p.hasApiKey);
 
   $('provCommand').value = p.command || '';
   $('provInputMode').value = p.inputMode || 'stdin';
@@ -359,6 +363,7 @@ function startNewCustomProvider() {
   $('provCliModel').value = '';
   $('provTimeout').value = 120000;
   $('provKeyStatusHint').textContent = '新建自定义配置';
+  $('clearApiKeyBtn').classList.add('hidden');
   applyCustomTemplate('openai-compat');
 
   $('resetPresetBtn').classList.add('hidden');
@@ -1197,6 +1202,35 @@ function bindEvents() {
     saveProviderInternal(false);
   });
   $('saveAndUseBtn').addEventListener('click', () => saveProviderInternal(true));
+  $('clearApiKeyBtn').addEventListener('click', async () => {
+    if (!state.editingProviderId) return;
+    const p = state.providers.find((item) => item.id === state.editingProviderId);
+    if (!p) return;
+    try {
+      const data = await api('/api/providers', {
+        method: 'POST',
+        body: JSON.stringify({
+          id: p.id,
+          name: p.name,
+          type: p.type,
+          baseUrl: p.baseUrl,
+          model: p.model,
+          apiKeyEnv: p.apiKeyEnv,
+          requireApiKey: p.requireApiKey,
+          clearApiKey: true
+        })
+      });
+      state.providers = data.providers;
+      state.activeProviderId = data.activeProviderId;
+      renderActiveProviderPill();
+      renderOnboardingBanner();
+      renderDetectedBar();
+      selectProviderForEdit(p.id);
+      showToast('已清除本地加密保存的 API Key');
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
   $('testProviderBtn').addEventListener('click', handleTestProvider);
   $('resetPresetBtn').addEventListener('click', handleResetPreset);
   $('deleteProviderBtn').addEventListener('click', handleDeleteProvider);
