@@ -377,11 +377,11 @@ function startNewCustomProvider() {
 
   $('resetPresetBtn').classList.add('hidden');
   $('deleteProviderBtn').classList.add('hidden');
-  $('testProviderBtn').disabled = true;
+  $('testProviderBtn').disabled = false;
   $('providerTestResult').classList.add('hidden');
 }
 
-async function saveProviderInternal(setActive = false) {
+async function saveProviderInternal(setActive = false, { silent = false } = {}) {
   const type = $('provType').value;
   const isCli = type === 'local-cli';
 
@@ -395,7 +395,7 @@ async function saveProviderInternal(setActive = false) {
 
   if (!payload.name) {
     showToast('请填写配置名称', true);
-    return;
+    return null;
   }
 
   if (isCli) {
@@ -429,21 +429,32 @@ async function saveProviderInternal(setActive = false) {
     renderOnboardingBanner();
     renderDetectedBar();
     selectProviderForEdit(data.provider.id);
-    showToast(setActive ? '已保存并设为当前 AI 接入' : '配置已保存');
+    if (!silent) {
+      showToast(setActive ? '已保存并设为当前 AI 接入' : '配置已保存');
+    }
+    return data.provider;
   } catch (err) {
     showToast(err.message, true);
+    return null;
   }
 }
 
 async function handleTestProvider() {
-  if (!state.editingProviderId) return;
   const box = $('providerTestResult');
   box.className = 'test-result';
-  box.textContent = '正在通过统一 CLI 发送连通性测试...';
+  box.textContent = '正在保存当前表单并通过统一 CLI 发送连通性测试...';
   box.classList.remove('hidden');
 
+  const saved = await saveProviderInternal(false, { silent: true });
+  const targetId = saved?.id || state.editingProviderId;
+  if (!targetId) {
+    box.className = 'test-result err';
+    box.textContent = '✕ 请先填写有效的配置信息再测试';
+    return;
+  }
+
   try {
-    const data = await api(`/api/providers/${encodeURIComponent(state.editingProviderId)}/test`, {
+    const data = await api(`/api/providers/${encodeURIComponent(targetId)}/test`, {
       method: 'POST'
     });
     box.className = 'test-result ok';
@@ -531,6 +542,10 @@ async function startGuidedSession() {
     state.currentStepIndex = 0;
     state.currentSelected = new Set();
     state.result = null;
+    state.currentHistoryId = null;
+    state.currentRevisions = [];
+    state.lastChangeNote = '';
+    setDirty(false);
 
     setStage('guide');
     renderGuideView();
@@ -835,6 +850,8 @@ async function runSynthesize() {
         answers: state.answers,
         style: state.style,
         targetLanguage: state.targetLanguage,
+        historyId: state.currentHistoryId || undefined,
+        project: state.currentProject || '默认项目',
         providerId: state.activeProviderId
       })
     });
@@ -882,7 +899,13 @@ function renderRevisions() {
     const top = document.createElement('div');
     top.className = 'revision-item-top';
     const timeStr = rev.savedAt ? new Date(rev.savedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '';
-    top.innerHTML = `<span class="tabular">v${rev.version}</span><span class="meta-hint tabular">${timeStr}</span>`;
+    const vSpan = document.createElement('span');
+    vSpan.className = 'tabular';
+    vSpan.textContent = `v${rev.version}`;
+    const tSpan = document.createElement('span');
+    tSpan.className = 'meta-hint tabular';
+    tSpan.textContent = timeStr;
+    top.append(vSpan, tSpan);
 
     const note = document.createElement('div');
     note.className = 'revision-item-note';
@@ -1134,7 +1157,11 @@ async function openHistoryDrawer() {
     renderProjectFilterBar();
     renderHistoryItems();
   } catch (err) {
-    container.innerHTML = `<div class="empty-muted">${err.message}</div>`;
+    container.innerHTML = '';
+    const errEl = document.createElement('div');
+    errEl.className = 'empty-muted';
+    errEl.textContent = err.message;
+    container.appendChild(errEl);
   }
 }
 
@@ -1257,7 +1284,12 @@ function renderHistoryItems() {
     const timeStr = (item.updatedAt || item.createdAt)
       ? new Date(item.updatedAt || item.createdAt).toLocaleString('zh-CN')
       : '';
-    meta.innerHTML = `<span>${item.providerName || ''}</span><span class="tabular">${timeStr}</span>`;
+    const provSpan = document.createElement('span');
+    provSpan.textContent = item.providerName || '';
+    const timeSpan = document.createElement('span');
+    timeSpan.className = 'tabular';
+    timeSpan.textContent = timeStr;
+    meta.append(provSpan, timeSpan);
 
     card.append(badges, top, req, meta);
     card.addEventListener('click', () => {
@@ -1265,6 +1297,13 @@ function renderHistoryItems() {
       state.category = item.category || 'general';
       state.understanding = item.understanding || '';
       state.answers = item.answers || [];
+      state.roadmap = state.answers.map((a, idx) => ({
+        id: `dim_${idx + 1}`,
+        title: a.dimension || `步骤 ${idx + 1}`,
+        goal: a.question || ''
+      }));
+      state.stepHistory = [];
+      state.currentStepIndex = 0;
       state.style = item.style || 'structured';
       state.targetLanguage = item.targetLanguage || 'zh';
       state.currentHistoryId = item.id;
@@ -1293,6 +1332,13 @@ function bindEvents() {
   $('brandHome').addEventListener('click', () => setStage('start'));
   $('newSessionBtn').addEventListener('click', () => {
     $('requirementInput').value = '';
+    state.currentHistoryId = null;
+    state.currentRevisions = [];
+    state.roadmap = [];
+    state.stepHistory = [];
+    state.answers = [];
+    state.lastChangeNote = '';
+    setDirty(false);
     setStage('start');
     $('requirementInput').focus();
   });
@@ -1304,8 +1350,17 @@ function bindEvents() {
 
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (!$('providerModal').classList.contains('hidden')) {
+        closeProviderModal();
+        return;
+      }
+      if (!$('historyDrawer').classList.contains('hidden')) {
+        $('historyDrawer').classList.add('hidden');
+        return;
+      }
+    }
     if (!$('providerModal').classList.contains('hidden') || !$('loadingOverlay').classList.contains('hidden')) {
-      if (e.key === 'Escape') closeProviderModal();
       return;
     }
 

@@ -3,6 +3,13 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { resolveExecutable } from '../../config/detect.js';
 
+function stripAnsi(text) {
+  // Strip CSI & OSC terminal escape sequences emitted by interactive/colored CLIs
+  return String(text || '')
+    .replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '')
+    .replace(/\x1B\][^\x07]*(?:\x07|\x1B\\)/g, '');
+}
+
 function buildFullPrompt(request) {
   const parts = [];
   if (request.system) {
@@ -153,7 +160,7 @@ export async function callLocalCli(provider, request) {
     );
   }
 
-  const content = result.stdout.trim();
+  const content = stripAnsi(result.stdout).trim();
   if (!content) {
     throw new Error(`本地命令 "${provider.command}" 没有输出内容`);
   }

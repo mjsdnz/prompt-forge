@@ -165,21 +165,39 @@ export function createApp() {
   app.post('/api/session/synthesize', async (req, res) => {
     try {
       const data = await synthesizePrompt(req.body || {});
-      const historyItem = addHistory({
-        project: req.body?.project || '默认项目',
-        title: data.title,
-        requirement: req.body?.requirement || '',
-        category: req.body?.category || 'general',
-        understanding: req.body?.understanding || '',
-        answers: req.body?.answers || [],
-        prompt: data.prompt,
-        summary: data.summary || '',
-        highlights: data.highlights || [],
-        usageTips: data.usageTips || [],
-        style: data.style,
-        targetLanguage: data.targetLanguage,
-        providerName: data.meta?.providerName || ''
-      });
+      let historyItem;
+      if (req.body?.historyId) {
+        try {
+          const styleNote = `切换输出：${data.style} / ${data.targetLanguage}`;
+          const updated = updateHistory(req.body.historyId, {
+            prompt: data.prompt,
+            style: data.style,
+            targetLanguage: data.targetLanguage,
+            summary: data.summary || '',
+            note: styleNote
+          });
+          historyItem = updated.item;
+        } catch {
+          historyItem = null;
+        }
+      }
+      if (!historyItem) {
+        historyItem = addHistory({
+          project: req.body?.project || '默认项目',
+          title: data.title,
+          requirement: req.body?.requirement || '',
+          category: req.body?.category || 'general',
+          understanding: req.body?.understanding || '',
+          answers: req.body?.answers || [],
+          prompt: data.prompt,
+          summary: data.summary || '',
+          highlights: data.highlights || [],
+          usageTips: data.usageTips || [],
+          style: data.style,
+          targetLanguage: data.targetLanguage,
+          providerName: data.meta?.providerName || ''
+        });
+      }
       res.json({ ok: true, ...data, historyId: historyItem.id, historyItem });
     } catch (err) {
       res.status(400).json({ ok: false, error: err.message });
@@ -233,6 +251,17 @@ export function createApp() {
   app.delete('/api/history/:id', (req, res) => {
     const items = deleteHistory(req.params.id);
     res.json({ ok: true, items, projects: listProjects() });
+  });
+
+  // Clean JSON 404 for unknown API routes
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ ok: false, error: '未找到对应的 API 接口' });
+  });
+
+  // Clean JSON error handler (e.g. invalid JSON request body)
+  app.use((err, _req, res, _next) => {
+    const status = err.status || 400;
+    res.status(status).json({ ok: false, error: err.message || '请求处理失败' });
   });
 
   return app;
