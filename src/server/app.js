@@ -23,6 +23,7 @@ import {
   startSession,
   nextStep,
   diagnoseConflicts,
+  explainOption,
   synthesizePrompt,
   refinePrompt
 } from '../prompt/engine.js';
@@ -166,6 +167,15 @@ export function createApp() {
   app.post('/api/session/diagnose', async (req, res) => {
     try {
       const data = await diagnoseConflicts(req.body || {});
+      res.json({ ok: true, ...data });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post('/api/session/explain', async (req, res) => {
+    try {
+      const data = await explainOption(req.body || {});
       res.json({ ok: true, ...data });
     } catch (err) {
       res.status(400).json({ ok: false, error: err.message });

@@ -1,9 +1,17 @@
+const DEPTH_META = {
+  low: { label: '低', hint: '约 2–3 步 · 快速定调核心方向' },
+  medium: { label: '中', hint: '约 4–5 步 · 均衡覆盖方向与约束' },
+  high: { label: '高', hint: '约 6–7 步 · 深入边界、反面约束与质量标准' },
+  exhaustive: { label: '事无巨细', hint: '约 8–10 步 · 全维度穷举细节，力求零歧义' }
+};
+
 const state = {
   providers: [],
   activeProviderId: '',
   editingProviderId: null,
   stage: 'start', // 'start' | 'guide' | 'conflict' | 'result'
   category: 'auto',
+  depth: 'medium',
   requirement: '',
   understanding: '',
   roadmap: [],
@@ -14,6 +22,9 @@ const state = {
   conflictDiagnosis: null,
   conflictSelections: {},
   conflictResolutions: [],
+  explainContext: null, // { cacheKey, dimension, question, option, siblingOptions, onSelect }
+  explainCache: {}, // cacheKey -> [{ role, content, metaText? }]
+  explainBusy: false,
   result: null,
   style: 'structured',
   targetLanguage: 'zh',
@@ -526,19 +537,22 @@ async function startGuidedSession() {
     return;
   }
 
-  setLoading(true, `正在通过 ${active.name} 分析需求并规划引导步骤...`);
+  const depthInfo = DEPTH_META[state.depth] || DEPTH_META.medium;
+  setLoading(true, `正在通过 ${active.name} 按「${depthInfo.label}」思考强度规划引导步骤...`);
   try {
     const data = await api('/api/session/start', {
       method: 'POST',
       body: JSON.stringify({
         requirement,
         category: state.category,
+        depth: state.depth,
         providerId: state.activeProviderId
       })
     });
 
     state.requirement = requirement;
     state.category = data.category || state.category;
+    state.depth = data.depth || state.depth;
     state.understanding = data.understanding || '';
     state.roadmap = data.roadmap || [];
     state.stepHistory = [data.step];
@@ -548,6 +562,7 @@ async function startGuidedSession() {
     state.conflictDiagnosis = null;
     state.conflictSelections = {};
     state.conflictResolutions = [];
+    state.explainCache = {};
     state.result = null;
     state.currentHistoryId = null;
     state.currentRevisions = [];
@@ -676,8 +691,9 @@ function renderGuideView() {
   $('specCount').textContent = `${priorAnswers.filter((a) => !a.skipped).length} 项选择`;
   renderSpecList($('specList'), priorAnswers);
 
+  const depthInfo = DEPTH_META[state.depth] || DEPTH_META.medium;
   $('stepDimensionBadge').textContent = `第 ${state.currentStepIndex + 1} / ${Math.max(state.roadmap.length, state.stepHistory.length)} 步 · ${step.dimension}`;
-  $('stepModeBadge').textContent = step.allowMultiple ? '可多选' : '单选';
+  $('stepModeBadge').textContent = `${step.allowMultiple ? '可多选' : '单选'} · 强度：${depthInfo.label}`;
   $('stepQuestionTitle').textContent = step.question;
   $('stepQuestionReason').textContent = step.reason || '';
 
@@ -688,9 +704,10 @@ function renderGuideView() {
   const grid = $('optionsGrid');
   grid.innerHTML = '';
   step.options.forEach((opt, idx) => {
-    const card = document.createElement('button');
-    card.type = 'button';
+    const card = document.createElement('div');
     card.className = `option-card${state.currentSelected.has(opt.label) ? ' selected' : ''}`;
+    card.setAttribute('role', 'button');
+    card.tabIndex = 0;
 
     const top = document.createElement('div');
     top.className = 'option-top';
@@ -706,12 +723,36 @@ function renderGuideView() {
     titleWrap.append(keyBadge, label);
     top.appendChild(titleWrap);
 
+    const rightMeta = document.createElement('div');
+    rightMeta.className = 'option-right-meta';
     if (opt.tag) {
       const tag = document.createElement('span');
       tag.className = 'option-tag';
       tag.textContent = opt.tag;
-      top.appendChild(tag);
+      rightMeta.appendChild(tag);
     }
+    const explainBtn = document.createElement('button');
+    explainBtn.type = 'button';
+    explainBtn.className = 'option-explain-btn';
+    explainBtn.textContent = '? 解释';
+    explainBtn.title = '让 AI 解释这个选项并继续追问';
+    explainBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openExplainModal({
+        cacheKey: `step:${state.currentStepIndex}:${opt.label}`,
+        dimension: step.dimension,
+        question: step.question,
+        option: opt,
+        siblingOptions: step.options,
+        onSelect: () => {
+          if (!state.currentSelected.has(opt.label)) {
+            toggleOptionByIndex(idx);
+          }
+        }
+      });
+    });
+    rightMeta.appendChild(explainBtn);
+    top.appendChild(rightMeta);
 
     card.appendChild(top);
 
@@ -723,6 +764,12 @@ function renderGuideView() {
     }
 
     card.addEventListener('click', () => toggleOptionByIndex(idx));
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleOptionByIndex(idx);
+      }
+    });
     grid.appendChild(card);
   });
 
@@ -804,6 +851,7 @@ async function advanceStep({ skipped = false, forceSynthesize = false } = {}) {
       body: JSON.stringify({
         requirement: state.requirement,
         category: state.category,
+        depth: state.depth,
         understanding: state.understanding,
         roadmap: state.roadmap,
         answers: state.answers,
@@ -834,6 +882,7 @@ async function runExtraDeepDive() {
       body: JSON.stringify({
         requirement: state.requirement,
         category: state.category,
+        depth: state.depth,
         understanding: state.understanding,
         roadmap: state.roadmap,
         answers: state.answers,
@@ -970,9 +1019,20 @@ function renderConflictView() {
     const currentSel = state.conflictSelections[c.id] || { chosen: '', custom: '' };
 
     for (const res of c.resolutions) {
-      const card = document.createElement('button');
-      card.type = 'button';
+      const card = document.createElement('div');
       card.className = `option-card${currentSel.chosen === res.label ? ' selected' : ''}`;
+      card.setAttribute('role', 'button');
+      card.tabIndex = 0;
+
+      const selectResolution = () => {
+        state.conflictSelections[c.id] = {
+          ...(state.conflictSelections[c.id] || { custom: '' }),
+          chosen: res.label
+        };
+        resGrid.querySelectorAll('.option-card').forEach((el, idx) => {
+          el.classList.toggle('selected', c.resolutions[idx].label === res.label);
+        });
+      };
 
       const top = document.createElement('div');
       top.className = 'option-top';
@@ -980,12 +1040,33 @@ function renderConflictView() {
       label.className = 'option-label';
       label.textContent = res.label;
       top.appendChild(label);
+
+      const rightMeta = document.createElement('div');
+      rightMeta.className = 'option-right-meta';
       if (res.tag) {
         const tag = document.createElement('span');
         tag.className = 'option-tag';
         tag.textContent = res.tag;
-        top.appendChild(tag);
+        rightMeta.appendChild(tag);
       }
+      const explainBtn = document.createElement('button');
+      explainBtn.type = 'button';
+      explainBtn.className = 'option-explain-btn';
+      explainBtn.textContent = '? 解释';
+      explainBtn.title = '让 AI 解释这个裁决方案并继续追问';
+      explainBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openExplainModal({
+          cacheKey: `conflict:${c.id}:${res.label}`,
+          dimension: `冲突裁决 · ${c.title}`,
+          question: c.explanation || c.title,
+          option: res,
+          siblingOptions: c.resolutions,
+          onSelect: selectResolution
+        });
+      });
+      rightMeta.appendChild(explainBtn);
+      top.appendChild(rightMeta);
       card.appendChild(top);
 
       if (res.description) {
@@ -996,14 +1077,12 @@ function renderConflictView() {
         card.appendChild(desc);
       }
 
-      card.addEventListener('click', () => {
-        state.conflictSelections[c.id] = {
-          ...(state.conflictSelections[c.id] || { custom: '' }),
-          chosen: res.label
-        };
-        resGrid.querySelectorAll('.option-card').forEach((el, idx) => {
-          el.classList.toggle('selected', c.resolutions[idx].label === res.label);
-        });
+      card.addEventListener('click', selectResolution);
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          selectResolution();
+        }
       });
 
       resGrid.appendChild(card);
@@ -1039,6 +1118,119 @@ function collectConflictResolutions() {
       custom: (sel.custom || '').trim()
     };
   });
+}
+
+// ==================== Option Explain Mini-Chat ====================
+
+function openExplainModal(ctx) {
+  state.explainContext = ctx;
+  $('explainOptionTitle').textContent = ctx.option.label;
+  $('explainOptionContext').textContent = `${ctx.dimension || '选项咨询'}${ctx.option.description ? ` · ${ctx.option.description}` : ''}`;
+  $('explainFollowupInput').value = '';
+  $('explainModal').classList.remove('hidden');
+
+  const existing = state.explainCache[ctx.cacheKey];
+  if (Array.isArray(existing) && existing.length > 0) {
+    renderExplainMessages();
+    $('explainFollowupInput').focus();
+    return;
+  }
+
+  state.explainCache[ctx.cacheKey] = [];
+  renderExplainMessages();
+  sendExplainTurn(null);
+}
+
+function closeExplainModal() {
+  $('explainModal').classList.add('hidden');
+}
+
+function renderExplainMessages() {
+  const container = $('explainMessages');
+  container.innerHTML = '';
+  const ctx = state.explainContext;
+  if (!ctx) return;
+
+  const list = state.explainCache[ctx.cacheKey] || [];
+  for (const msg of list) {
+    const bubble = document.createElement('div');
+    bubble.className = `chat-msg ${msg.role}`;
+    bubble.textContent = msg.content;
+    if (msg.metaText) {
+      const meta = document.createElement('div');
+      meta.className = 'chat-msg-meta tabular';
+      meta.textContent = msg.metaText;
+      bubble.appendChild(meta);
+    }
+    container.appendChild(bubble);
+  }
+
+  if (state.explainBusy) {
+    const thinking = document.createElement('div');
+    thinking.className = 'chat-msg thinking';
+    const sp = document.createElement('span');
+    sp.className = 'spinner';
+    const txt = document.createElement('span');
+    txt.textContent = 'AI 正在思考并整理通俗解释...';
+    thinking.append(sp, txt);
+    container.appendChild(thinking);
+  }
+
+  container.scrollTop = container.scrollHeight;
+}
+
+async function sendExplainTurn(userText) {
+  const ctx = state.explainContext;
+  if (!ctx || state.explainBusy) return;
+
+  const list = state.explainCache[ctx.cacheKey] || (state.explainCache[ctx.cacheKey] = []);
+  const isInitial = !userText;
+
+  if (userText) {
+    list.push({ role: 'user', content: userText });
+  }
+
+  state.explainBusy = true;
+  $('explainSendBtn').disabled = true;
+  renderExplainMessages();
+
+  try {
+    const payloadMessages = isInitial
+      ? []
+      : list.map((m) => ({ role: m.role, content: m.content }));
+
+    const data = await api('/api/session/explain', {
+      method: 'POST',
+      body: JSON.stringify({
+        requirement: state.requirement,
+        understanding: state.understanding,
+        dimension: ctx.dimension,
+        question: ctx.question,
+        option: ctx.option,
+        siblingOptions: ctx.siblingOptions || [],
+        answers: state.answers,
+        messages: payloadMessages,
+        providerId: state.activeProviderId
+      })
+    });
+
+    const sec = data.meta?.durationMs ? `${(data.meta.durationMs / 1000).toFixed(1)}s` : '';
+    list.push({
+      role: 'assistant',
+      content: data.reply,
+      metaText: data.meta ? `${data.meta.providerName}${sec ? ` · ${sec}` : ''}` : ''
+    });
+  } catch (err) {
+    list.push({
+      role: 'assistant',
+      content: `解释获取失败：${err.message}`
+    });
+  } finally {
+    state.explainBusy = false;
+    $('explainSendBtn').disabled = false;
+    renderExplainMessages();
+    $('explainFollowupInput').focus();
+  }
 }
 
 async function runSynthesize() {
@@ -1558,6 +1750,10 @@ function bindEvents() {
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      if (!$('explainModal').classList.contains('hidden')) {
+        closeExplainModal();
+        return;
+      }
       if (!$('providerModal').classList.contains('hidden')) {
         closeProviderModal();
         return;
@@ -1567,7 +1763,11 @@ function bindEvents() {
         return;
       }
     }
-    if (!$('providerModal').classList.contains('hidden') || !$('loadingOverlay').classList.contains('hidden')) {
+    if (
+      !$('explainModal').classList.contains('hidden') ||
+      !$('providerModal').classList.contains('hidden') ||
+      !$('loadingOverlay').classList.contains('hidden')
+    ) {
       return;
     }
 
@@ -1611,6 +1811,18 @@ function bindEvents() {
     $('categoryChips').querySelectorAll('.tab-chip').forEach((c) => {
       c.classList.toggle('active', c === btn);
     });
+  });
+
+  // Thinking depth chips
+  $('depthChips').addEventListener('click', (e) => {
+    const btn = e.target.closest('.tab-chip');
+    if (!btn) return;
+    state.depth = btn.dataset.depth;
+    $('depthChips').querySelectorAll('.tab-chip').forEach((c) => {
+      c.classList.toggle('active', c === btn);
+    });
+    const info = DEPTH_META[state.depth] || DEPTH_META.medium;
+    $('depthHint').textContent = info.hint;
   });
 
   // Examples
@@ -1785,6 +1997,39 @@ function bindEvents() {
   $('resetPresetBtn').addEventListener('click', handleResetPreset);
   $('deleteProviderBtn').addEventListener('click', handleDeleteProvider);
   $('copyCliCmdBtn').addEventListener('click', () => copyText($('cliPreviewCmd').textContent, '已复制统一 CLI 命令'));
+
+  // Option Explain mini-chat dialog
+  $('closeExplainModal').addEventListener('click', closeExplainModal);
+  $('explainModal').addEventListener('click', (e) => {
+    if (e.target === $('explainModal')) closeExplainModal();
+  });
+  $('explainPickOptionBtn').addEventListener('click', () => {
+    if (state.explainContext?.onSelect) {
+      state.explainContext.onSelect();
+      showToast(`已选定：${state.explainContext.option.label}`);
+    }
+    closeExplainModal();
+  });
+  $('explainQuickChips').addEventListener('click', (e) => {
+    const btn = e.target.closest('.tab-chip');
+    if (!btn || state.explainBusy) return;
+    sendExplainTurn(btn.dataset.q);
+  });
+  $('explainSendBtn').addEventListener('click', () => {
+    const val = $('explainFollowupInput').value.trim();
+    if (!val || state.explainBusy) return;
+    $('explainFollowupInput').value = '';
+    sendExplainTurn(val);
+  });
+  $('explainFollowupInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      const val = $('explainFollowupInput').value.trim();
+      if (!val || state.explainBusy) return;
+      $('explainFollowupInput').value = '';
+      sendExplainTurn(val);
+    }
+  });
 
   // Project Management drawer
   $('openHistoryBtn').addEventListener('click', openHistoryDrawer);

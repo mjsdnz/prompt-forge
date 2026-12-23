@@ -14,7 +14,7 @@
         <button class="brand" id="brandHome" type="button" title="返回首页">
           <span class="brand-mark" aria-hidden="true">PF</span>
           <span class="brand-title">Prompt Forge</span>
-          <span class="version-tag tabular" id="appVersionTag">v1.0.4</span>
+          <span class="version-tag tabular" id="appVersionTag">v1.0.5</span>
         </button>
         <span class="topbar-divider" aria-hidden="true"></span>
         <span class="topbar-context">提示词精化工作台</span>
@@ -77,6 +77,17 @@
               <button type="button" class="tab-chip" data-category="analysis">分析研究</button>
               <button type="button" class="tab-chip" data-category="roleplay">角色设定</button>
             </div>
+          </div>
+
+          <div class="composer-meta-row">
+            <span class="row-label">思考强度</span>
+            <div class="segmented-inline" id="depthChips" role="group" aria-label="思考强度">
+              <button type="button" class="tab-chip" data-depth="low">低</button>
+              <button type="button" class="tab-chip active" data-depth="medium">中</button>
+              <button type="button" class="tab-chip" data-depth="high">高</button>
+              <button type="button" class="tab-chip" data-depth="exhaustive">事无巨细</button>
+            </div>
+            <span class="meta-hint depth-hint tabular" id="depthHint">约 4–5 步 · 均衡覆盖方向与约束</span>
           </div>
 
           <div class="composer-footer">
@@ -563,6 +574,41 @@
         <div class="project-filter-bar" id="projectFilterBar"></div>
       </div>
       <div class="drawer-body" id="historyList"></div>
+    </div>
+  </div>
+
+  <!-- Option Explain Mini-Chat Dialog -->
+  <div class="modal-backdrop hidden" id="explainModal" role="dialog" aria-modal="true" aria-label="选项解释对话">
+    <div class="modal explain-modal">
+      <div class="modal-header">
+        <div class="explain-head-copy">
+          <h3 id="explainOptionTitle">选项解释</h3>
+          <p class="modal-sub" id="explainOptionContext"></p>
+        </div>
+        <div class="modal-header-actions">
+          <button class="btn btn-secondary btn-sm" id="explainPickOptionBtn" type="button">✓ 选定此项</button>
+          <button class="icon-btn" id="closeExplainModal" type="button" aria-label="关闭">✕</button>
+        </div>
+      </div>
+
+      <div class="explain-messages" id="explainMessages"></div>
+
+      <div class="explain-footer">
+        <div class="explain-quick-chips" id="explainQuickChips">
+          <button type="button" class="tab-chip" data-q="能结合我的需求举一个具体例子吗？">举个具体例子</button>
+          <button type="button" class="tab-chip" data-q="它和这一步的其他选项相比，核心区别是什么？">和同组其他选项对比</button>
+          <button type="button" class="tab-chip" data-q="选它有什么潜在优缺点或需要注意的坑？">优缺点与注意事项</button>
+        </div>
+        <div class="explain-input-row">
+          <input
+            type="text"
+            id="explainFollowupInput"
+            placeholder="对这个选项还有疑问？继续追问..."
+            autocomplete="off"
+          />
+          <button class="btn btn-primary btn-sm" id="explainSendBtn" type="button">发送</button>
+        </div>
+      </div>
     </div>
   </div>
 

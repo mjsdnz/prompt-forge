@@ -39,7 +39,31 @@ for await (const c of process.stdin) chunks.push(c);
 const text = Buffer.concat(chunks).toString('utf8');
 if (text.includes('请只回复：OK') || text.includes('请只回复两个字母：OK')) {
   console.log('OK');
-} else if (text.includes('规划 4 到 5 个最关键的提示词精化维度')) {
+} else if (text.includes('提示词决策顾问')) {
+  if (text.includes('追问测试')) {
+    console.log('这是针对你追问的深入解答：HTML5 Canvas 只需单个 HTML 文件即可直接双击浏览器运行。');
+  } else {
+    console.log('通俗解释：纯前端 HTML5 Canvas 指直接用浏览器画布渲染游戏画面，无需安装 Python 或其他运行环境。');
+  }
+} else if (text.includes('规划 8 到 10 个极其全面')) {
+  const roadmap = Array.from({ length: 8 }, (_, i) => ({
+    id: 'dim_' + (i + 1),
+    title: '深度维度' + (i + 1),
+    goal: '细化第 ' + (i + 1) + ' 项边界'
+  }));
+  console.log(JSON.stringify({
+    category: 'coding',
+    understanding: '将以事无巨细的强度展开 8 轮全维度推演。',
+    roadmap,
+    step: {
+      dimension: '深度维度1',
+      question: '请先确定核心运行环境？',
+      reason: '决定后续架构细节',
+      allowMultiple: false,
+      options: [{ label: '纯前端 HTML5 Canvas', description: '零依赖', tag: '推荐' }]
+    }
+  }));
+} else if (text.includes('严格按照思考强度要求')) {
   console.log(JSON.stringify({
     category: 'coding',
     understanding: '你想制作一个贪吃蛇小游戏，我们先明确运行平台和核心体验。',
@@ -145,15 +169,63 @@ if (text.includes('请只回复：OK') || text.includes('请只回复两个字�
     const { port } = server.address();
     const base = `http://127.0.0.1:${port}`;
 
-    // Start session
+    // Start session (medium)
     const startRes = await fetch(`${base}/api/session/start`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ requirement: '帮我写一个贪吃蛇', category: 'auto', providerId: 'mock-cli' })
+      body: JSON.stringify({ requirement: '帮我写一个贪吃蛇', category: 'auto', depth: 'medium', providerId: 'mock-cli' })
     }).then((r) => r.json());
     assert.equal(startRes.ok, true);
     assert.equal(startRes.step.dimension, '运行平台');
     assert.equal(startRes.roadmap.length, 2);
+
+    // Verify exhaustive thinking depth supports 8-10 planned steps
+    const exhaustiveRes = await fetch(`${base}/api/session/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requirement: '帮我写一个贪吃蛇', category: 'coding', depth: 'exhaustive', providerId: 'mock-cli' })
+    }).then((r) => r.json());
+    assert.equal(exhaustiveRes.ok, true);
+    assert.equal(exhaustiveRes.depth, 'exhaustive');
+    assert.equal(exhaustiveRes.roadmap.length, 8);
+
+    // Verify option explain initial & follow-up mini-chat
+    const explainRes1 = await fetch(`${base}/api/session/explain`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        requirement: '帮我写一个贪吃蛇',
+        dimension: startRes.step.dimension,
+        question: startRes.step.question,
+        option: startRes.step.options[0],
+        siblingOptions: startRes.step.options,
+        answers: [],
+        messages: [],
+        providerId: 'mock-cli'
+      })
+    }).then((r) => r.json());
+    assert.equal(explainRes1.ok, true);
+    assert.ok(explainRes1.reply.includes('通俗解释'));
+
+    const explainRes2 = await fetch(`${base}/api/session/explain`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        requirement: '帮我写一个贪吃蛇',
+        dimension: startRes.step.dimension,
+        question: startRes.step.question,
+        option: startRes.step.options[0],
+        siblingOptions: startRes.step.options,
+        answers: [],
+        messages: [
+          { role: 'assistant', content: explainRes1.reply },
+          { role: 'user', content: '追问测试：需要安装环境吗？' }
+        ],
+        providerId: 'mock-cli'
+      })
+    }).then((r) => r.json());
+    assert.equal(explainRes2.ok, true);
+    assert.ok(explainRes2.reply.includes('深入解答'));
 
     // Next step
     const answers = [

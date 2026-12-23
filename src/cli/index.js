@@ -170,10 +170,15 @@ async function handleGuide(flags) {
       return;
     }
 
+    const depthInput = (await rl.question('2. 选择思考强度 [1=低(2-3步) / 2=中(4-5步，默认) / 3=高(6-7步) / 4=事无巨细(8-10步)] > ')).trim();
+    const depthMap = { '1': 'low', '2': 'medium', '3': 'high', '4': 'exhaustive' };
+    const depth = depthMap[depthInput] || 'medium';
+
     console.log('\n正在分析需求并规划引导步骤...');
     const started = await startSession({
       requirement,
       category: 'auto',
+      depth,
       providerId: flags.provider
     });
 

@@ -10,6 +10,45 @@ const CATEGORY_LABELS = {
   roleplay: '角色/智能体设定'
 };
 
+export const DEPTH_PROFILES = {
+  low: {
+    id: 'low',
+    label: '低（快速）',
+    minSteps: 2,
+    maxSteps: 3,
+    roadmapInstruction: '规划 2 到 3 个最核心的决策维度（快速收敛，直击目标与输出形式，避免繁琐细节）。',
+    stepInstruction: '问题保持简明直白，选项精炼高区分度，帮用户快速定调。'
+  },
+  medium: {
+    id: 'medium',
+    label: '中（均衡）',
+    minSteps: 4,
+    maxSteps: 5,
+    roadmapInstruction: '规划 4 到 5 个关键提示词精化维度，兼顾目标方向、受众风格、核心要素与输出约束。',
+    stepInstruction: '问题紧扣当前任务，兼顾易懂性与专业度。'
+  },
+  high: {
+    id: 'high',
+    label: '高（深度）',
+    minSteps: 6,
+    maxSteps: 7,
+    roadmapInstruction: '规划 6 到 7 个深度精化维度，除基础方向外，必须深入覆盖边界约束、反面禁忌、质量评估标准与交互/结构细节。',
+    stepInstruction: '问题深入具体，选项体现专业取舍与工程化/行业最佳实践。'
+  },
+  exhaustive: {
+    id: 'exhaustive',
+    label: '事无巨细（全维）',
+    minSteps: 8,
+    maxSteps: 10,
+    roadmapInstruction: '规划 8 到 10 个极其全面、逐层递进的精化维度（例如：核心目标、目标受众与场景、角色/语气、技术或方法论框架、必备要素、边界与禁止事项、异常/兜底策略、输出结构与格式规范、示例风格、自检与质量标准），力求覆盖所有潜在歧义。',
+    stepInstruction: '按「事无巨细」标准深入挖掘细节与隐含假设，选项清晰呈现不同深度方案的差异。'
+  }
+};
+
+function getDepthProfile(depth) {
+  return DEPTH_PROFILES[depth] || DEPTH_PROFILES.medium;
+}
+
 export function extractJson(rawText) {
   if (!rawText || typeof rawText !== 'string') {
     throw new Error('AI 未返回有效文本');
@@ -108,21 +147,23 @@ const CORE_SYSTEM_RULE = `你是一名顶级的「提示词工程引导专家」
 3. 使用简体中文输出（除非用户明确要求其他语言）。
 4. 严格按照要求的 JSON 结构输出，不要附加任何解释性文字。`;
 
-export async function startSession({ requirement, category = 'auto', providerId }) {
+export async function startSession({ requirement, category = 'auto', depth = 'medium', providerId }) {
   if (!requirement || !String(requirement).trim()) {
     throw new Error('请先输入你的需求描述');
   }
 
   const categoryHint = CATEGORY_LABELS[category] || category;
+  const depthProfile = getDepthProfile(depth);
   const prompt = `用户的原始需求如下：
 """
 ${String(requirement).trim()}
 """
 用户指定的任务类别：${categoryHint}
+用户选择的思考强度：${depthProfile.label}（目标决策步数：${depthProfile.minSteps}~${depthProfile.maxSteps} 步）
 
 请你完成两件事：
-1. 分析用户需求，规划 4 到 5 个最关键的提示词精化维度（roadmap），按从核心方向到细节约束的顺序排列。如果用户需求已经比较详细，则聚焦尚未明确的盲区，减少冗余步骤（3~4步）。
-2. 立即生成第 1 个维度的引导选择题（step），提供 4~5 个高质量、具体的选项卡片，帮助用户轻松点击选择。
+1. 分析用户需求，严格按照思考强度要求：${depthProfile.roadmapInstruction}（按从核心方向到细节约束的顺序排列，roadmap 数组长度必须在 ${depthProfile.minSteps} 到 ${depthProfile.maxSteps} 之间）。
+2. 立即生成第 1 个维度的引导选择题（step），提供 4~5 个高质量、具体的选项卡片，帮助用户轻松点击选择。${depthProfile.stepInstruction}
 
 请严格返回如下 JSON 格式：
 {
@@ -156,7 +197,7 @@ ${String(requirement).trim()}
 
   const parsed = extractJson(cliRes.content);
   const roadmap = Array.isArray(parsed.roadmap) && parsed.roadmap.length > 0
-    ? parsed.roadmap.slice(0, 6).map((item, idx) => ({
+    ? parsed.roadmap.slice(0, depthProfile.maxSteps).map((item, idx) => ({
         id: String(item.id || `dim_${idx + 1}`),
         title: String(item.title || `步骤 ${idx + 1}`).trim(),
         goal: String(item.goal || '').trim()
@@ -166,12 +207,13 @@ ${String(requirement).trim()}
         { id: 'dim_2', title: '风格与受众', goal: '明确表达风格和面向人群' },
         { id: 'dim_3', title: '核心要点', goal: '明确必须包含的内容要素' },
         { id: 'dim_4', title: '输出与约束', goal: '明确格式要求和限制条件' }
-      ];
+      ].slice(0, depthProfile.maxSteps);
 
   const step = normalizeStep(parsed.step, roadmap[0].title);
 
   return {
     category: parsed.category || (category === 'auto' ? 'general' : category),
+    depth: depthProfile.id,
     understanding: String(parsed.understanding || '已理解你的需求，我们将通过几个步骤把它精化为高质量提示词。').trim(),
     roadmap,
     step,
@@ -187,6 +229,7 @@ ${String(requirement).trim()}
 export async function nextStep({
   requirement,
   category = 'general',
+  depth = 'medium',
   understanding = '',
   roadmap = [],
   answers = [],
@@ -194,6 +237,7 @@ export async function nextStep({
   providerId
 }) {
   const answeredCount = Array.isArray(answers) ? answers.length : 0;
+  const depthProfile = getDepthProfile(depth);
 
   if (!extraDeepDive && Array.isArray(roadmap) && answeredCount >= roadmap.length) {
     return {
@@ -209,7 +253,7 @@ export async function nextStep({
 
   const targetInstruction = extraDeepDive
     ? '用户希望在现有选择基础上「再深入精化一步」。请找出一个尚未覆盖、但能显著提升最终提示词质量的高价值维度（如边界条件、反面约束、示例结构、评分标准或交付细节），并给出 4~5 个具体选项。'
-    : `接下来要引导的规划维度是：${nextTarget ? `「${nextTarget.title}」（目标：${nextTarget.goal}）` : '下一个最关键的未明确维度'}。请紧密结合用户之前的所有选择来定制问题和选项，确保选项与前文高度连贯，不要重复问已经明确的信息。`;
+    : `接下来要引导的规划维度是：${nextTarget ? `「${nextTarget.title}」（目标：${nextTarget.goal}）` : '下一个最关键的未明确维度'}。请紧密结合用户之前的所有选择来定制问题和选项，确保选项与前文高度连贯，不要重复问已经明确的信息。思考强度要求：${depthProfile.stepInstruction}`;
 
   const prompt = `用户原始需求：
 """
@@ -465,6 +509,77 @@ ${resolutionBlock ? `\n用户已确认的冲突裁决（最高优先级，若与
     usageTips: Array.isArray(parsed.usageTips) ? parsed.usageTips.map(String) : [],
     style,
     targetLanguage,
+    meta: {
+      providerId: cliRes.providerId,
+      providerName: cliRes.providerName,
+      model: cliRes.model,
+      durationMs: cliRes.durationMs
+    }
+  };
+}
+
+export async function explainOption({
+  requirement = '',
+  understanding = '',
+  dimension = '',
+  question = '',
+  option = {},
+  siblingOptions = [],
+  answers = [],
+  messages = [],
+  providerId
+}) {
+  if (!option || !option.label) {
+    throw new Error('缺少需要解释的选项信息');
+  }
+
+  const siblingsText = Array.isArray(siblingOptions) && siblingOptions.length > 0
+    ? siblingOptions
+        .filter((o) => o && o.label && o.label !== option.label)
+        .map((o) => `- ${o.label}${o.description ? `：${o.description}` : ''}`)
+        .join('\n')
+    : '（无其他对比选项）';
+
+  const explainSystem = `你是一名耐心、表达清晰的「提示词决策顾问」。
+用户正在构建提示词的过程中，对当前步骤中的某一个选项不太理解，打开了独立的小对话框向你咨询。
+
+你的职责：
+1. 用通俗易懂、不堆砌黑话的简体中文，紧密结合用户当前的原始需求来解释这个选项的含义、优缺点、适用场景，以及选择它后对最终提示词的具体影响。
+2. 回答简洁有条理（善用短段落或要点列表，避免长篇大论），并在用户追问时直接针对追问深入解答。
+3. 切记：你只是在帮用户理解并做决策，不要直接替用户生成最终成品。
+
+当前任务上下文：
+- 原始需求：${String(requirement || '').trim()}
+- 任务理解：${understanding || '无'}
+- 当前引导维度：${dimension || '决策选项'}
+- 当前引导问题：${question || '无'}
+- 正在咨询的选项：【${option.label}】${option.description ? `（简介：${option.description}）` : ''}
+- 同一步的其他可选方案：
+${siblingsText}
+- 用户此前已做的选择：
+${formatAnswers(answers)}`;
+
+  const conversation = Array.isArray(messages) && messages.length > 0
+    ? messages
+        .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && m.content)
+        .map((m) => ({ role: m.role, content: String(m.content) }))
+    : [
+        {
+          role: 'user',
+          content: `请结合我当前的需求，帮我通俗解释一下「${option.label}」这个选项是什么意思？选了它之后会让最终生成的提示词有什么特点，适合什么情况选、什么情况不适合选？`
+        }
+      ];
+
+  const cliRes = await invokeUnifiedCli({
+    providerId,
+    system: explainSystem,
+    messages: conversation,
+    temperature: 0.55,
+    expectJson: false
+  });
+
+  return {
+    reply: cliRes.content,
     meta: {
       providerId: cliRes.providerId,
       providerName: cliRes.providerName,
