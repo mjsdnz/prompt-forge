@@ -5,6 +5,7 @@ import {
   setActiveProviderId,
   upsertProvider,
   deleteProvider,
+  sanitizeProviderForClient,
   getSecurityStatus,
   getAppVersion
 } from '../config/store.js';
@@ -144,7 +145,7 @@ function handleProviders(positionals, flags) {
     if (!flags.json) throw new Error('请通过 --json 提供配置对象');
     const obj = JSON.parse(flags.json);
     const saved = upsertProvider(obj);
-    console.log(JSON.stringify({ ok: true, provider: saved }, null, 2));
+    console.log(JSON.stringify({ ok: true, provider: sanitizeProviderForClient(saved) }, null, 2));
     return;
   }
 
@@ -243,6 +244,7 @@ async function handleGuide(flags) {
       const nextRes = await nextStep({
         requirement,
         category: started.category,
+        depth,
         understanding: started.understanding,
         roadmap: started.roadmap,
         answers,

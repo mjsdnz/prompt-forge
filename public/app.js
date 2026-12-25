@@ -1130,7 +1130,7 @@ function openExplainModal(ctx) {
   $('explainModal').classList.remove('hidden');
 
   const existing = state.explainCache[ctx.cacheKey];
-  if (Array.isArray(existing) && existing.length > 0) {
+  if (Array.isArray(existing) && existing.length > 0 && !existing.every((m) => m.isError)) {
     renderExplainMessages();
     $('explainFollowupInput').focus();
     return;
@@ -1197,7 +1197,7 @@ async function sendExplainTurn(userText) {
   try {
     const payloadMessages = isInitial
       ? []
-      : list.map((m) => ({ role: m.role, content: m.content }));
+      : list.filter((m) => !m.isError).map((m) => ({ role: m.role, content: m.content }));
 
     const data = await api('/api/session/explain', {
       method: 'POST',
@@ -1223,7 +1223,8 @@ async function sendExplainTurn(userText) {
   } catch (err) {
     list.push({
       role: 'assistant',
-      content: `解释获取失败：${err.message}`
+      content: `解释获取失败：${err.message}`,
+      isError: true
     });
   } finally {
     state.explainBusy = false;

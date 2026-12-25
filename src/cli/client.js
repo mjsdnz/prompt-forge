@@ -12,7 +12,10 @@ const CLI_ENTRY = path.resolve(__dirname, '..', '..', 'bin', 'ai-cli.js');
  */
 export function invokeUnifiedCli(payload) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [CLI_ENTRY, 'call', '--stdin'], {
+    const nodeFlags = process.allowedNodeEnvironmentFlags?.has('--use-system-ca')
+      ? ['--use-system-ca']
+      : [];
+    const child = spawn(process.execPath, [...nodeFlags, CLI_ENTRY, 'call', '--stdin'], {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: process.env,
       windowsHide: true

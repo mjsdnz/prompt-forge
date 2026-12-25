@@ -559,16 +559,17 @@ ${siblingsText}
 - 用户此前已做的选择：
 ${formatAnswers(answers)}`;
 
-  const conversation = Array.isArray(messages) && messages.length > 0
+  const initialQuestion = `请结合我当前的需求，帮我通俗解释一下「${option.label}」这个选项是什么意思？选了它之后会让最终生成的提示词有什么特点，适合什么情况选、什么情况不适合选？`;
+  let conversation = Array.isArray(messages) && messages.length > 0
     ? messages
         .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && m.content)
         .map((m) => ({ role: m.role, content: String(m.content) }))
-    : [
-        {
-          role: 'user',
-          content: `请结合我当前的需求，帮我通俗解释一下「${option.label}」这个选项是什么意思？选了它之后会让最终生成的提示词有什么特点，适合什么情况选、什么情况不适合选？`
-        }
-      ];
+    : [{ role: 'user', content: initialQuestion }];
+
+  // Gemini and strict chat APIs require the conversation history to start with a user turn
+  if (conversation.length > 0 && conversation[0].role !== 'user') {
+    conversation = [{ role: 'user', content: initialQuestion }, ...conversation];
+  }
 
   const cliRes = await invokeUnifiedCli({
     providerId,

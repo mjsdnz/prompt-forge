@@ -1,6 +1,6 @@
 {
   "name": "prompt-forge",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Guided step-by-step prompt refinement tool powered by a unified AI CLI interface",
   "type": "module",
   "main": "src/server/app.js",
