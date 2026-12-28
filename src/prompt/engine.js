@@ -533,33 +533,25 @@ export async function explainOption({
     throw new Error('缺少需要解释的选项信息');
   }
 
-  const siblingsText = Array.isArray(siblingOptions) && siblingOptions.length > 0
+  const siblingNames = Array.isArray(siblingOptions) && siblingOptions.length > 0
     ? siblingOptions
         .filter((o) => o && o.label && o.label !== option.label)
-        .map((o) => `- ${o.label}${o.description ? `：${o.description}` : ''}`)
-        .join('\n')
-    : '（无其他对比选项）';
+        .map((o) => o.label)
+        .join('、')
+    : '无';
 
-  const explainSystem = `你是一名耐心、表达清晰的「提示词决策顾问」。
-用户正在构建提示词的过程中，对当前步骤中的某一个选项不太理解，打开了独立的小对话框向你咨询。
+  const explainSystem = `你是「提示词决策顾问」（极速直答模式）。
+严格规则：
+1. **快速直答、低思考开销**：不要调用任何外部工具、不要长篇铺垫、不要反问，直接用通俗中文在 120~200 字内讲清楚核心意思（追问时也可控制在 250 字内，除非用户要求展开）。
+2. 用简洁清晰的 Markdown 要点（粗体关键词 + 短列表）输出，便于快速扫读。
+3. 只解释该选项的含义与取舍，不要直接生成最终成品。
 
-你的职责：
-1. 用通俗易懂、不堆砌黑话的简体中文，紧密结合用户当前的原始需求来解释这个选项的含义、优缺点、适用场景，以及选择它后对最终提示词的具体影响。
-2. 回答简洁有条理（善用短段落或要点列表，避免长篇大论），并在用户追问时直接针对追问深入解答。
-3. 切记：你只是在帮用户理解并做决策，不要直接替用户生成最终成品。
+上下文：
+- 需求：${String(requirement || '').trim().slice(0, 260)}
+- 当前维度：${dimension || '决策选项'}（同组其他选项：${siblingNames}）
+- 咨询选项：**${option.label}**${option.description ? `（${option.description}）` : ''}`;
 
-当前任务上下文：
-- 原始需求：${String(requirement || '').trim()}
-- 任务理解：${understanding || '无'}
-- 当前引导维度：${dimension || '决策选项'}
-- 当前引导问题：${question || '无'}
-- 正在咨询的选项：【${option.label}】${option.description ? `（简介：${option.description}）` : ''}
-- 同一步的其他可选方案：
-${siblingsText}
-- 用户此前已做的选择：
-${formatAnswers(answers)}`;
-
-  const initialQuestion = `请结合我当前的需求，帮我通俗解释一下「${option.label}」这个选项是什么意思？选了它之后会让最终生成的提示词有什么特点，适合什么情况选、什么情况不适合选？`;
+  const initialQuestion = `请用 3 条简短要点快速解释「${option.label}」：① 是什么意思；② 选它对最终提示词有什么影响；③ 适合什么情况选。`;
   let conversation = Array.isArray(messages) && messages.length > 0
     ? messages
         .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && m.content)
@@ -575,7 +567,9 @@ ${formatAnswers(answers)}`;
     providerId,
     system: explainSystem,
     messages: conversation,
-    temperature: 0.55,
+    temperature: 0.4,
+    maxTokens: 480,
+    fast: true,
     expectJson: false
   });
 

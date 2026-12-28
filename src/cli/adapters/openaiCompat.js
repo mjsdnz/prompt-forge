@@ -38,6 +38,9 @@ export async function callOpenAICompat(provider, request) {
       messages,
       temperature: request.temperature ?? 0.6
     };
+    if (Number.isInteger(request.maxTokens) && request.maxTokens > 0) {
+      body.max_tokens = request.maxTokens;
+    }
     if (withJsonFormat && request.expectJson) {
       body.response_format = { type: 'json_object' };
     }

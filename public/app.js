@@ -1122,6 +1122,142 @@ function collectConflictResolutions() {
 
 // ==================== Option Explain Mini-Chat ====================
 
+function escapeHtml(str) {
+  return String(str || '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function formatInlineMarkdown(escapedText) {
+  // Protect inline code spans first so bold/italic won't mutate code contents
+  const codeSpans = [];
+  let text = escapedText.replace(/`([^`\n]+)`/g, (_m, code) => {
+    const idx = codeSpans.length;
+    codeSpans.push(`<code>${code}</code>`);
+    return `\u0000CODE${idx}\u0000`;
+  });
+
+  text = text
+    .replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/__([^_\n]+?)__/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>');
+
+  return text.replace(/\u0000CODE(\d+)\u0000/g, (_m, i) => codeSpans[Number(i)] || '');
+}
+
+/**
+ * 100% XSS-safe lightweight Markdown -> HTML renderer (escapes HTML before formatting).
+ */
+function renderSafeMarkdown(rawText) {
+  const normalized = String(rawText || '').replace(/\r\n/g, '\n').trim();
+  if (!normalized) return '';
+
+  // 1. Extract fenced code blocks first
+  const codeBlocks = [];
+  const withPlaceholders = normalized.replace(/```[^\n]*\n([\s\S]*?)```/g, (_m, code) => {
+    const idx = codeBlocks.length;
+    codeBlocks.push(`<pre class="md-pre"><code>${escapeHtml(code.replace(/\n$/, ''))}</code></pre>`);
+    return `\n\u0000BLOCK${idx}\u0000\n`;
+  });
+
+  const lines = withPlaceholders.split('\n');
+  const html = [];
+  let listType = null; // 'ul' | 'ol' | null
+  let paraLines = [];
+
+  const flushParagraph = () => {
+    if (paraLines.length === 0) return;
+    const content = paraLines.map((l) => formatInlineMarkdown(escapeHtml(l))).join('<br />');
+    html.push(`<p>${content}</p>`);
+    paraLines = [];
+  };
+
+  const closeList = () => {
+    if (listType) {
+      html.push(`</${listType}>`);
+      listType = null;
+    }
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+
+    if (!line) {
+      flushParagraph();
+      closeList();
+      continue;
+    }
+
+    const blockMatch = line.match(/^\u0000BLOCK(\d+)\u0000$/);
+    if (blockMatch) {
+      flushParagraph();
+      closeList();
+      html.push(codeBlocks[Number(blockMatch[1])] || '');
+      continue;
+    }
+
+    if (/^[-*_]{3,}$/.test(line)) {
+      flushParagraph();
+      closeList();
+      html.push('<hr class="md-hr" />');
+      continue;
+    }
+
+    const headingMatch = line.match(/^#{1,6}\s+(.+)$/);
+    if (headingMatch) {
+      flushParagraph();
+      closeList();
+      html.push(`<div class="md-h">${formatInlineMarkdown(escapeHtml(headingMatch[1]))}</div>`);
+      continue;
+    }
+
+    const quoteMatch = line.match(/^>\s?(.*)$/);
+    if (quoteMatch) {
+      flushParagraph();
+      closeList();
+      html.push(`<blockquote class="md-quote">${formatInlineMarkdown(escapeHtml(quoteMatch[1]))}</blockquote>`);
+      continue;
+    }
+
+    const ulMatch = line.match(/^[-*•]\s+(.+)$/);
+    if (ulMatch) {
+      flushParagraph();
+      if (listType !== 'ul') {
+        closeList();
+        listType = 'ul';
+        html.push('<ul class="md-list">');
+      }
+      html.push(`<li>${formatInlineMarkdown(escapeHtml(ulMatch[1]))}</li>`);
+      continue;
+    }
+
+    const olMatch = line.match(/^\d+[.)、]\s+(.+)$/);
+    if (olMatch) {
+      flushParagraph();
+      if (listType !== 'ol') {
+        closeList();
+        listType = 'ol';
+        html.push('<ol class="md-list">');
+      }
+      html.push(`<li>${formatInlineMarkdown(escapeHtml(olMatch[1]))}</li>`);
+      continue;
+    }
+
+    closeList();
+    paraLines.push(line);
+  }
+
+  flushParagraph();
+  closeList();
+  return html.join('');
+}
+
+let explainTimerInterval = null;
+let explainStartedAt = 0;
+
 function openExplainModal(ctx) {
   state.explainContext = ctx;
   $('explainOptionTitle').textContent = ctx.option.label;
@@ -1142,6 +1278,7 @@ function openExplainModal(ctx) {
 }
 
 function closeExplainModal() {
+  clearInterval(explainTimerInterval);
   $('explainModal').classList.add('hidden');
 }
 
@@ -1155,7 +1292,16 @@ function renderExplainMessages() {
   for (const msg of list) {
     const bubble = document.createElement('div');
     bubble.className = `chat-msg ${msg.role}`;
-    bubble.textContent = msg.content;
+
+    if (msg.role === 'assistant') {
+      const body = document.createElement('div');
+      body.className = 'md-body';
+      body.innerHTML = renderSafeMarkdown(msg.content);
+      bubble.appendChild(body);
+    } else {
+      bubble.textContent = msg.content;
+    }
+
     if (msg.metaText) {
       const meta = document.createElement('div');
       meta.className = 'chat-msg-meta tabular';
@@ -1171,7 +1317,10 @@ function renderExplainMessages() {
     const sp = document.createElement('span');
     sp.className = 'spinner';
     const txt = document.createElement('span');
-    txt.textContent = 'AI 正在思考并整理通俗解释...';
+    txt.id = 'explainThinkingLabel';
+    txt.className = 'tabular';
+    const elapsed = explainStartedAt ? ((Date.now() - explainStartedAt) / 1000).toFixed(1) : '0.0';
+    txt.textContent = `AI 正在极速整理通俗解释... (${elapsed}s)`;
     thinking.append(sp, txt);
     container.appendChild(thinking);
   }
@@ -1191,6 +1340,14 @@ async function sendExplainTurn(userText) {
   }
 
   state.explainBusy = true;
+  explainStartedAt = Date.now();
+  clearInterval(explainTimerInterval);
+  explainTimerInterval = setInterval(() => {
+    const lbl = document.getElementById('explainThinkingLabel');
+    if (lbl) {
+      lbl.textContent = `AI 正在极速整理通俗解释... (${((Date.now() - explainStartedAt) / 1000).toFixed(1)}s)`;
+    }
+  }, 100);
   $('explainSendBtn').disabled = true;
   renderExplainMessages();
 
@@ -1227,6 +1384,7 @@ async function sendExplainTurn(userText) {
       isError: true
     });
   } finally {
+    clearInterval(explainTimerInterval);
     state.explainBusy = false;
     $('explainSendBtn').disabled = false;
     renderExplainMessages();

@@ -2025,12 +2025,11 @@ select:focus {
 }
 
 .chat-msg {
-  max-width: 90%;
-  padding: 10px 13px;
+  max-width: 92%;
+  padding: 11px 14px;
   border-radius: var(--radius-md);
   font-size: 13.5px;
-  line-height: 1.6;
-  white-space: pre-wrap;
+  line-height: 1.65;
   word-break: break-word;
 }
 
@@ -2046,6 +2045,83 @@ select:focus {
   background: var(--accent-soft);
   border: 1px solid var(--accent-border);
   color: var(--text-primary);
+  white-space: pre-wrap;
+}
+
+/* Rendered Markdown inside Explain Chat Bubbles */
+.md-body > :first-child {
+  margin-top: 0;
+}
+
+.md-body > :last-child {
+  margin-bottom: 0;
+}
+
+.md-body p {
+  margin: 0 0 8px;
+}
+
+.md-body .md-h {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text-primary);
+  margin: 10px 0 6px;
+}
+
+.md-body .md-list {
+  margin: 4px 0 8px;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.md-body .md-list li {
+  color: var(--text-primary);
+}
+
+.md-body strong {
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.md-body em {
+  font-style: italic;
+  color: var(--text-secondary);
+}
+
+.md-body .md-quote {
+  margin: 6px 0 8px;
+  padding: 4px 10px;
+  border-left: 2px solid var(--accent);
+  background: var(--surface);
+  color: var(--text-secondary);
+  border-radius: 0 4px 4px 0;
+}
+
+.md-body .md-pre {
+  margin: 6px 0 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  overflow-x: auto;
+  font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.md-body .md-pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: inherit;
+}
+
+.md-body .md-hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 10px 0;
 }
 
 .chat-msg.thinking {
