@@ -49,6 +49,31 @@ function getDepthProfile(depth) {
   return DEPTH_PROFILES[depth] || DEPTH_PROFILES.medium;
 }
 
+export const OPTION_TONE_PROFILES = {
+  simple: {
+    id: 'simple',
+    label: '简单（通俗白话）',
+    instruction:
+      '选项下方的 description 必须使用完全通俗的生活化大白话来说明含义，避免生僻专业术语和英文缩写，让零基础外行也能一眼看懂；字数保持与普通档一致的简短长度（1句话），只改变通俗程度，不要缩短或拉长字数。'
+  },
+  normal: {
+    id: 'normal',
+    label: '普通（清晰平衡）',
+    instruction:
+      '选项下方的 description 使用清晰平实、兼顾易懂性与准确度的常规表达，可适度使用常见概念；保持 1 句话的简短长度。'
+  },
+  professional: {
+    id: 'professional',
+    label: '专业（行业术语）',
+    instruction:
+      '选项下方的 description 必须使用该领域标准、精准的专业术语与行业概念来界定差异，面向有经验的专业人士；字数保持与普通档一致的简短长度（1句话），只提升表述的专业程度，不要刻意堆砌或拉长字数。'
+  }
+};
+
+function getOptionToneProfile(optionTone) {
+  return OPTION_TONE_PROFILES[optionTone] || OPTION_TONE_PROFILES.normal;
+}
+
 export function extractJson(rawText) {
   if (!rawText || typeof rawText !== 'string') {
     throw new Error('AI 未返回有效文本');
@@ -147,23 +172,32 @@ const CORE_SYSTEM_RULE = `你是一名顶级的「提示词工程引导专家」
 3. 使用简体中文输出（除非用户明确要求其他语言）。
 4. 严格按照要求的 JSON 结构输出，不要附加任何解释性文字。`;
 
-export async function startSession({ requirement, category = 'auto', depth = 'medium', providerId }) {
+export async function startSession({
+  requirement,
+  category = 'auto',
+  depth = 'medium',
+  optionTone = 'normal',
+  providerId
+}) {
   if (!requirement || !String(requirement).trim()) {
     throw new Error('请先输入你的需求描述');
   }
 
   const categoryHint = CATEGORY_LABELS[category] || category;
   const depthProfile = getDepthProfile(depth);
+  const toneProfile = getOptionToneProfile(optionTone);
   const prompt = `用户的原始需求如下：
 """
 ${String(requirement).trim()}
 """
 用户指定的任务类别：${categoryHint}
 用户选择的思考强度：${depthProfile.label}（目标决策步数：${depthProfile.minSteps}~${depthProfile.maxSteps} 步）
+用户选择的选项描述专业度：${toneProfile.label}
 
 请你完成两件事：
 1. 分析用户需求，严格按照思考强度要求：${depthProfile.roadmapInstruction}（按从核心方向到细节约束的顺序排列，roadmap 数组长度必须在 ${depthProfile.minSteps} 到 ${depthProfile.maxSteps} 之间）。
 2. 立即生成第 1 个维度的引导选择题（step），提供 4~5 个高质量、具体的选项卡片，帮助用户轻松点击选择。${depthProfile.stepInstruction}
+3. 选项描述专业度要求：${toneProfile.instruction}
 
 请严格返回如下 JSON 格式：
 {
@@ -180,7 +214,7 @@ ${String(requirement).trim()}
     "options": [
       {
         "label": "选项名称（简短明确）",
-        "description": "具体解释选这项会让最终提示词具备什么特点",
+        "description": "按上述「选项描述专业度」要求撰写的一句话说明（控制同样简短字数，只体现对应专业程度）",
         "tag": "可选短标签，如 推荐 / 新手友好 / 进阶 / 极简"
       }
     ]
@@ -214,6 +248,7 @@ ${String(requirement).trim()}
   return {
     category: parsed.category || (category === 'auto' ? 'general' : category),
     depth: depthProfile.id,
+    optionTone: toneProfile.id,
     understanding: String(parsed.understanding || '已理解你的需求，我们将通过几个步骤把它精化为高质量提示词。').trim(),
     roadmap,
     step,
@@ -230,6 +265,7 @@ export async function nextStep({
   requirement,
   category = 'general',
   depth = 'medium',
+  optionTone = 'normal',
   understanding = '',
   roadmap = [],
   answers = [],
@@ -238,6 +274,7 @@ export async function nextStep({
 }) {
   const answeredCount = Array.isArray(answers) ? answers.length : 0;
   const depthProfile = getDepthProfile(depth);
+  const toneProfile = getOptionToneProfile(optionTone);
 
   if (!extraDeepDive && Array.isArray(roadmap) && answeredCount >= roadmap.length) {
     return {
@@ -262,6 +299,7 @@ ${String(requirement || '').trim()}
 任务类别：${CATEGORY_LABELS[category] || category}
 任务理解：${understanding}
 规划路径：${roadmap.map((r, i) => `${i + 1}.${r.title}`).join(' -> ')}
+选项描述专业度：${toneProfile.label}（${toneProfile.instruction}）
 
 用户已完成的选择：
 ${formatAnswers(answers)}
@@ -279,7 +317,7 @@ ${targetInstruction}
     "options": [
       {
         "label": "选项名称",
-        "description": "选这项会如何影响最终提示词",
+        "description": "按上述「选项描述专业度」要求撰写的一句话说明（控制同样简短字数，只体现对应专业程度）",
         "tag": "可选短标签，如 推荐 / 常用 / 进阶"
       }
     ]
@@ -340,10 +378,12 @@ function formatConflictResolutions(resolutions = []) {
 export async function diagnoseConflicts({
   requirement,
   category = 'general',
+  optionTone = 'normal',
   understanding = '',
   answers = [],
   providerId
 }) {
+  const toneProfile = getOptionToneProfile(optionTone);
   const prompt = `请你作为资深提示词架构师，在正式合成最终提示词之前，对用户的原始需求与所有引导选择进行一次严格的「冲突与张力诊断」。
 
 用户原始需求：
@@ -352,6 +392,7 @@ ${String(requirement || '').trim()}
 """
 任务类别：${CATEGORY_LABELS[category] || category}
 任务理解：${understanding}
+选项描述专业度：${toneProfile.label}（${toneProfile.instruction}）
 
 用户已完成的选择：
 ${formatAnswers(answers)}
@@ -361,7 +402,7 @@ ${formatAnswers(answers)}
    - 直接矛盾或互斥约束（例如：既要求单文件零依赖，又要求后端数据库与多人实时同步；既要求300字极简，又要求深度长文与完整案例）；
    - 风格/受众/技术栈/输出格式上的严重张力，若不先明确优先级，会让下游 AI 无所适从或顾此失彼。
 2. 严禁为了凑数而强行制造假冲突！如果所有需求逻辑自洽、没有实质性冲突，请诚实返回 "hasConflicts": false 和空数组 "conflicts": []。
-3. 若确实存在冲突，最多提炼 1~4 个最核心的冲突项，为每个冲突提供 2~3 个清晰、可落地的裁决方案（如「优先A」、「优先B」、「折中分层方案」）。
+3. 若确实存在冲突，最多提炼 1~4 个最核心的冲突项，为每个冲突提供 2~3 个清晰、可落地的裁决方案（如「优先A」、「优先B」、「折中分层方案」），裁决方案的 description 同样遵守上述「选项描述专业度」要求。
 
 请严格返回如下 JSON 格式：
 {

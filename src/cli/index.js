@@ -175,11 +175,16 @@ async function handleGuide(flags) {
     const depthMap = { '1': 'low', '2': 'medium', '3': 'high', '4': 'exhaustive' };
     const depth = depthMap[depthInput] || 'medium';
 
+    const toneInput = (await rl.question('3. 选择选项描述专业度 [1=简单(通俗白话) / 2=普通(默认) / 3=专业(行业术语)] > ')).trim();
+    const toneMap = { '1': 'simple', '2': 'normal', '3': 'professional' };
+    const optionTone = toneMap[toneInput] || 'normal';
+
     console.log('\n正在分析需求并规划引导步骤...');
     const started = await startSession({
       requirement,
       category: 'auto',
       depth,
+      optionTone,
       providerId: flags.provider
     });
 
@@ -245,6 +250,7 @@ async function handleGuide(flags) {
         requirement,
         category: started.category,
         depth,
+        optionTone,
         understanding: started.understanding,
         roadmap: started.roadmap,
         answers,
@@ -261,6 +267,7 @@ async function handleGuide(flags) {
     const diag = await diagnoseConflicts({
       requirement,
       category: started.category,
+      optionTone,
       understanding: started.understanding,
       answers,
       providerId: flags.provider

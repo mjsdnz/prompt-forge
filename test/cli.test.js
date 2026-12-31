@@ -64,6 +64,9 @@ if (text.includes('请只回复：OK') || text.includes('请只回复两个字�
     }
   }));
 } else if (text.includes('严格按照思考强度要求')) {
+  const desc = text.includes('专业（行业术语）')
+    ? '基于 Canvas 2D API 实现 60fps 帧循环渲染，无外部运行时依赖'
+    : '浏览器打开就能直接玩，不用装任何软件';
   console.log(JSON.stringify({
     category: 'coding',
     understanding: '你想制作一个贪吃蛇小游戏，我们先明确运行平台和核心体验。',
@@ -77,7 +80,7 @@ if (text.includes('请只回复：OK') || text.includes('请只回复两个字�
       reason: '不同平台会直接决定技术栈与交互方式',
       allowMultiple: false,
       options: [
-        { label: '纯前端 HTML5 Canvas', description: '浏览器打开即玩，零环境配置', tag: '推荐' },
+        { label: '纯前端 HTML5 Canvas', description: desc, tag: '推荐' },
         { label: 'Python Pygame', description: '适合桌面端学习与扩展', tag: '经典' }
       ]
     }
@@ -169,14 +172,22 @@ if (text.includes('请只回复：OK') || text.includes('请只回复两个字�
     const { port } = server.address();
     const base = `http://127.0.0.1:${port}`;
 
-    // Start session (medium)
+    // Start session (medium + professional option tone)
     const startRes = await fetch(`${base}/api/session/start`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ requirement: '帮我写一个贪吃蛇', category: 'auto', depth: 'medium', providerId: 'mock-cli' })
+      body: JSON.stringify({
+        requirement: '帮我写一个贪吃蛇',
+        category: 'auto',
+        depth: 'medium',
+        optionTone: 'professional',
+        providerId: 'mock-cli'
+      })
     }).then((r) => r.json());
     assert.equal(startRes.ok, true);
+    assert.equal(startRes.optionTone, 'professional');
     assert.equal(startRes.step.dimension, '运行平台');
+    assert.ok(startRes.step.options[0].description.includes('Canvas 2D API'));
     assert.equal(startRes.roadmap.length, 2);
 
     // Verify exhaustive thinking depth supports 8-10 planned steps

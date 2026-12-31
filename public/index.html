@@ -14,7 +14,7 @@
         <button class="brand" id="brandHome" type="button" title="返回首页">
           <span class="brand-mark" aria-hidden="true">PF</span>
           <span class="brand-title">Prompt Forge</span>
-          <span class="version-tag tabular" id="appVersionTag">v1.0.7</span>
+          <span class="version-tag tabular" id="appVersionTag">v1.0.8</span>
         </button>
         <span class="topbar-divider" aria-hidden="true"></span>
         <span class="topbar-context">提示词精化工作台</span>
@@ -88,6 +88,16 @@
               <button type="button" class="tab-chip" data-depth="exhaustive">事无巨细</button>
             </div>
             <span class="meta-hint depth-hint tabular" id="depthHint">约 4–5 步 · 均衡覆盖方向与约束</span>
+          </div>
+
+          <div class="composer-meta-row">
+            <span class="row-label">选项描述</span>
+            <div class="segmented-inline" id="optionToneChips" role="group" aria-label="选项描述专业度">
+              <button type="button" class="tab-chip" data-tone="simple">简单</button>
+              <button type="button" class="tab-chip active" data-tone="normal">普通</button>
+              <button type="button" class="tab-chip" data-tone="professional">专业</button>
+            </div>
+            <span class="meta-hint depth-hint" id="optionToneHint">清晰平衡，通俗与概念兼顾（仅影响专业度，不增减字数）</span>
           </div>
 
           <div class="composer-footer">

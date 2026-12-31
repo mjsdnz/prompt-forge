@@ -5,6 +5,12 @@ const DEPTH_META = {
   exhaustive: { label: '事无巨细', hint: '约 8–10 步 · 全维度穷举细节，力求零歧义' }
 };
 
+const OPTION_TONE_META = {
+  simple: { label: '简单', hint: '通俗大白话、零术语（仅影响专业度，不增减字数）' },
+  normal: { label: '普通', hint: '清晰平衡，通俗与概念兼顾（仅影响专业度，不增减字数）' },
+  professional: { label: '专业', hint: '行业标准术语与精准概念（仅影响专业度，不增减字数）' }
+};
+
 const state = {
   providers: [],
   activeProviderId: '',
@@ -12,6 +18,7 @@ const state = {
   stage: 'start', // 'start' | 'guide' | 'conflict' | 'result'
   category: 'auto',
   depth: 'medium',
+  optionTone: 'normal',
   requirement: '',
   understanding: '',
   roadmap: [],
@@ -546,6 +553,7 @@ async function startGuidedSession() {
         requirement,
         category: state.category,
         depth: state.depth,
+        optionTone: state.optionTone,
         providerId: state.activeProviderId
       })
     });
@@ -553,6 +561,7 @@ async function startGuidedSession() {
     state.requirement = requirement;
     state.category = data.category || state.category;
     state.depth = data.depth || state.depth;
+    state.optionTone = data.optionTone || state.optionTone;
     state.understanding = data.understanding || '';
     state.roadmap = data.roadmap || [];
     state.stepHistory = [data.step];
@@ -692,8 +701,9 @@ function renderGuideView() {
   renderSpecList($('specList'), priorAnswers);
 
   const depthInfo = DEPTH_META[state.depth] || DEPTH_META.medium;
+  const toneInfo = OPTION_TONE_META[state.optionTone] || OPTION_TONE_META.normal;
   $('stepDimensionBadge').textContent = `第 ${state.currentStepIndex + 1} / ${Math.max(state.roadmap.length, state.stepHistory.length)} 步 · ${step.dimension}`;
-  $('stepModeBadge').textContent = `${step.allowMultiple ? '可多选' : '单选'} · 强度：${depthInfo.label}`;
+  $('stepModeBadge').textContent = `${step.allowMultiple ? '可多选' : '单选'} · 强度：${depthInfo.label} · 描述：${toneInfo.label}`;
   $('stepQuestionTitle').textContent = step.question;
   $('stepQuestionReason').textContent = step.reason || '';
 
@@ -852,6 +862,7 @@ async function advanceStep({ skipped = false, forceSynthesize = false } = {}) {
         requirement: state.requirement,
         category: state.category,
         depth: state.depth,
+        optionTone: state.optionTone,
         understanding: state.understanding,
         roadmap: state.roadmap,
         answers: state.answers,
@@ -883,6 +894,7 @@ async function runExtraDeepDive() {
         requirement: state.requirement,
         category: state.category,
         depth: state.depth,
+        optionTone: state.optionTone,
         understanding: state.understanding,
         roadmap: state.roadmap,
         answers: state.answers,
@@ -920,6 +932,7 @@ async function runConflictDiagnosis() {
       body: JSON.stringify({
         requirement: state.requirement,
         category: state.category,
+        optionTone: state.optionTone,
         understanding: state.understanding,
         answers: state.answers,
         providerId: state.activeProviderId
@@ -1982,6 +1995,18 @@ function bindEvents() {
     });
     const info = DEPTH_META[state.depth] || DEPTH_META.medium;
     $('depthHint').textContent = info.hint;
+  });
+
+  // Option description professionalism chips
+  $('optionToneChips').addEventListener('click', (e) => {
+    const btn = e.target.closest('.tab-chip');
+    if (!btn) return;
+    state.optionTone = btn.dataset.tone;
+    $('optionToneChips').querySelectorAll('.tab-chip').forEach((c) => {
+      c.classList.toggle('active', c === btn);
+    });
+    const info = OPTION_TONE_META[state.optionTone] || OPTION_TONE_META.normal;
+    $('optionToneHint').textContent = info.hint;
   });
 
   // Examples
