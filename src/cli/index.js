@@ -9,6 +9,7 @@ import {
   getSecurityStatus,
   getAppVersion
 } from '../config/store.js';
+import { getSkillSummary, loadUnifiedSkill } from '../config/skill.js';
 import { runProviderCall } from './runner.js';
 
 function parseArgs(argv) {
@@ -44,13 +45,14 @@ function printHelp() {
   console.log(`Prompt Forge v${getAppVersion()} 统一 AI CLI 接口
 
 用法:
-  node bin/ai-cli.js call --prompt "你好" [--provider <id>] [--system "..."] [--json] [--raw]
+  node bin/ai-cli.js call --prompt "你好" [--provider <id>] [--skill-mode <mode>] [--system "..."] [--json] [--raw]
   node bin/ai-cli.js call --stdin                      # 从 stdin 读取 JSON 请求并输出统一 JSON 响应
   node bin/ai-cli.js test [--provider <id>]            # 测试当前或指定 AI 接入是否连通
   node bin/ai-cli.js providers list                    # 查看所有预置和自定义 AI 接入
   node bin/ai-cli.js providers use <id>                # 切换默认 AI 接入
   node bin/ai-cli.js providers add --json '<json>'     # 添加或更新自定义 AI 接入（API Key 自动加密存储）
   node bin/ai-cli.js providers remove <id>             # 删除自定义 AI 接入
+  node bin/ai-cli.js skill [info|show]                 # 查看跨模型统一 Skill 规范
   node bin/ai-cli.js security status                   # 查看本地 API Key 加密状态
   node bin/ai-cli.js guide [--provider <id>]           # 在终端启动交互式提示词引导生成
   node bin/ai-cli.js --version                         # 查看当前版本
@@ -71,6 +73,7 @@ async function handleCall(flags) {
   } else {
     payload = {
       providerId: flags.provider || undefined,
+      skillMode: flags['skill-mode'] || undefined,
       system: flags.system || undefined,
       prompt: flags.prompt || '',
       model: flags.model || undefined,
@@ -342,6 +345,13 @@ export async function runCli(argv = process.argv.slice(2)) {
       await handleTest(flags);
     } else if (cmd === 'providers') {
       handleProviders(positionals, flags);
+    } else if (cmd === 'skill') {
+      const action = positionals[1] || 'info';
+      if (action === 'show') {
+        console.log(loadUnifiedSkill().raw);
+      } else {
+        console.log(JSON.stringify({ ok: true, ...getSkillSummary() }, null, 2));
+      }
     } else if (cmd === 'security') {
       // Ensure config is loaded/migrated first
       getProviders();

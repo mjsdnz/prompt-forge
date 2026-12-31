@@ -39,9 +39,9 @@ for await (const c of process.stdin) chunks.push(c);
 const text = Buffer.concat(chunks).toString('utf8');
 if (text.includes('请只回复：OK') || text.includes('请只回复两个字母：OK')) {
   console.log('OK');
-} else if (text.includes('提示词决策顾问')) {
+} else if (text.includes('选项快速解释与追问')) {
   if (text.includes('追问测试')) {
-    console.log('这是针对你追问的深入解答：HTML5 Canvas 只需单个 HTML 文件即可直接双击浏览器运行。');
+    console.log('<think>internal reasoning should be stripped</think>\\n这是针对你追问的深入解答：HTML5 Canvas 只需单个 HTML 文件即可直接双击浏览器运行。');
   } else {
     console.log('通俗解释：纯前端 HTML5 Canvas 指直接用浏览器画布渲染游戏画面，无需安装 Python 或其他运行环境。');
   }
@@ -237,6 +237,14 @@ if (text.includes('请只回复：OK') || text.includes('请只回复两个字�
     }).then((r) => r.json());
     assert.equal(explainRes2.ok, true);
     assert.ok(explainRes2.reply.includes('深入解答'));
+    assert.equal(explainRes2.reply.includes('<think>'), false, 'reasoning tags must be stripped');
+
+    // Verify Unified Skill endpoint & CLI
+    const skillApi = await fetch(`${base}/api/skill`).then((r) => r.json());
+    assert.equal(skillApi.ok, true);
+    assert.equal(skillApi.skill.name, 'prompt-forge-unified');
+    assert.ok(skillApi.skill.modes.includes('plan'));
+    assert.ok(skillApi.skill.modes.includes('explain'));
 
     // Next step
     const answers = [

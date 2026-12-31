@@ -18,6 +18,7 @@ import {
   getAppVersion
 } from '../config/store.js';
 import { clearDetectionCache } from '../config/detect.js';
+import { getSkillSummary, loadUnifiedSkill } from '../config/skill.js';
 import { invokeUnifiedCli, testProviderViaCli } from '../cli/client.js';
 import {
   startSession,
@@ -43,8 +44,22 @@ export function createApp() {
       service: 'prompt-forge',
       version: getAppVersion(),
       security: getSecurityStatus(),
+      skill: getSkillSummary(),
       timestamp: new Date().toISOString()
     });
+  });
+
+  app.get('/api/skill', (_req, res) => {
+    try {
+      const skill = loadUnifiedSkill();
+      res.json({
+        ok: true,
+        skill: getSkillSummary(),
+        content: skill.raw
+      });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
   });
 
   // --- Provider management ---

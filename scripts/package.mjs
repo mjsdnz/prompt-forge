@@ -24,6 +24,7 @@ const APP_ITEMS = [
   'bin',
   'src',
   'public',
+  'skills',
   'node_modules',
   'package.json',
   'package-lock.json'

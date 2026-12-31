@@ -163,15 +163,6 @@ function normalizeStep(rawStep, fallbackDimension = '细节澄清') {
   };
 }
 
-const CORE_SYSTEM_RULE = `你是一名顶级的「提示词工程引导专家」（Prompt Engineering Architect）。
-你的核心职责不是直接替用户完成任务或生成成品，而是通过清晰、渐进式的多轮引导选择题，帮助用户把一个笼统或初步的想法，一步步精化为高质量、可直接复制给任意 AI 使用的专业提示词。
-
-关键原则：
-1. 绝对不要直接生成最终成品（例如不要直接写完整代码、完整文章），只做「需求澄清引导」或「最终提示词合成」。
-2. 每个引导问题都要紧扣用户当前任务与之前的选择，选项必须具体、有区分度、有启发意义，拒绝空洞泛泛的模板选项。
-3. 使用简体中文输出（除非用户明确要求其他语言）。
-4. 严格按照要求的 JSON 结构输出，不要附加任何解释性文字。`;
-
 export async function startSession({
   requirement,
   category = 'auto',
@@ -223,9 +214,9 @@ ${String(requirement).trim()}
 
   const cliRes = await invokeUnifiedCli({
     providerId,
-    system: CORE_SYSTEM_RULE,
+    skillMode: 'plan',
     prompt,
-    temperature: 0.65,
+    temperature: 0.55,
     expectJson: true
   });
 
@@ -326,9 +317,9 @@ ${targetInstruction}
 
   const cliRes = await invokeUnifiedCli({
     providerId,
-    system: CORE_SYSTEM_RULE,
+    skillMode: 'step',
     prompt,
-    temperature: 0.65,
+    temperature: 0.55,
     expectJson: true
   });
 
@@ -428,9 +419,9 @@ ${formatAnswers(answers)}
 
   const cliRes = await invokeUnifiedCli({
     providerId,
-    system: CORE_SYSTEM_RULE,
+    skillMode: 'diagnose',
     prompt,
-    temperature: 0.35,
+    temperature: 0.3,
     expectJson: true
   });
 
@@ -531,9 +522,9 @@ ${resolutionBlock ? `\n用户已确认的冲突裁决（最高优先级，若与
 
   const cliRes = await invokeUnifiedCli({
     providerId,
-    system: CORE_SYSTEM_RULE,
+    skillMode: 'synthesize',
     prompt,
-    temperature: 0.55,
+    temperature: 0.45,
     expectJson: true
   });
 
@@ -581,18 +572,12 @@ export async function explainOption({
         .join('、')
     : '无';
 
-  const explainSystem = `你是「提示词决策顾问」（极速直答模式）。
-严格规则：
-1. **快速直答、低思考开销**：不要调用任何外部工具、不要长篇铺垫、不要反问，直接用通俗中文在 120~200 字内讲清楚核心意思（追问时也可控制在 250 字内，除非用户要求展开）。
-2. 用简洁清晰的 Markdown 要点（粗体关键词 + 短列表）输出，便于快速扫读。
-3. 只解释该选项的含义与取舍，不要直接生成最终成品。
-
-上下文：
-- 需求：${String(requirement || '').trim().slice(0, 260)}
+  const explainContext = `当前咨询上下文：
+- 原始需求：${String(requirement || '').trim().slice(0, 260)}
 - 当前维度：${dimension || '决策选项'}（同组其他选项：${siblingNames}）
 - 咨询选项：**${option.label}**${option.description ? `（${option.description}）` : ''}`;
 
-  const initialQuestion = `请用 3 条简短要点快速解释「${option.label}」：① 是什么意思；② 选它对最终提示词有什么影响；③ 适合什么情况选。`;
+  const initialQuestion = `请按统一三点结构快速解释「${option.label}」：① 是什么；② 选它的影响；③ 适合什么情况。`;
   let conversation = Array.isArray(messages) && messages.length > 0
     ? messages
         .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && m.content)
@@ -606,9 +591,10 @@ export async function explainOption({
 
   const cliRes = await invokeUnifiedCli({
     providerId,
-    system: explainSystem,
+    skillMode: 'explain',
+    system: explainContext,
     messages: conversation,
-    temperature: 0.4,
+    temperature: 0.35,
     maxTokens: 480,
     fast: true,
     expectJson: false
@@ -661,9 +647,9 @@ ${instruction}
 
   const cliRes = await invokeUnifiedCli({
     providerId,
-    system: CORE_SYSTEM_RULE,
+    skillMode: 'refine',
     prompt,
-    temperature: 0.5,
+    temperature: 0.4,
     expectJson: true
   });
 

@@ -5,7 +5,9 @@
 
 ## 核心特点
 
-- **统一 CLI 接口驱动**：所有 AI 调用（无论是远程官方 API、第三方中转，还是本地 `claude` / `gemini` / `ollama` 等 CLI 命令）全部通过统一的 `bin/ai-cli.js` 接口调度。
+- **统一 CLI 接口 + 跨模型统一 Skill 规范**：
+  - 所有 AI 调用（远程官方 API、第三方中转、本地 `agy` / `codex` / `claude` / `gemini` / `ollama`）均通过统一的 `bin/ai-cli.js` 接口调度。
+  - 内置跨模型统一规范 [skills/prompt-forge-unified/SKILL.md](skills/prompt-forge-unified/SKILL.md)，按模式（`plan` / `step` / `diagnose` / `synthesize` / `refine` / `explain`）自动注入统一角色边界、JSON 契约、选项专业度标尺与模板骨架，并自动过滤推理模型的 `<think>` 标签，使不同底座模型的回答高度一致。
 - **内置常用预置 + 完全自定义**：
   - 预置 API：DeepSeek、OpenAI、Google Gemini 官方 API、通义千问 (DashScope)、智谱 GLM、硅基流动 (SiliconFlow)、Ollama 本地 API。
   - 预置本地 CLI：`agy`（Google Antigravity CLI）、`codex`、`claude`、`gemini`、`ollama`。
