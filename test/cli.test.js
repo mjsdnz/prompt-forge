@@ -243,8 +243,10 @@ if (text.includes('请只回复：OK') || text.includes('请只回复两个字�
     const skillApi = await fetch(`${base}/api/skill`).then((r) => r.json());
     assert.equal(skillApi.ok, true);
     assert.equal(skillApi.skill.name, 'prompt-forge-unified');
+    assert.equal(skillApi.skill.version, '2.0.0');
     assert.ok(skillApi.skill.modes.includes('plan'));
     assert.ok(skillApi.skill.modes.includes('explain'));
+    assert.ok(skillApi.content.includes('禁止空洞「大师人设」'));
 
     // Next step
     const answers = [

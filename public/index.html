@@ -14,7 +14,7 @@
         <button class="brand" id="brandHome" type="button" title="返回首页">
           <span class="brand-mark" aria-hidden="true">PF</span>
           <span class="brand-title">Prompt Forge</span>
-          <span class="version-tag tabular" id="appVersionTag">v1.0.9</span>
+          <span class="version-tag tabular" id="appVersionTag">v1.0.10</span>
         </button>
         <span class="topbar-divider" aria-hidden="true"></span>
         <span class="topbar-context">提示词精化工作台</span>
@@ -346,10 +346,10 @@
             <div class="refine-section">
               <div class="section-label">微调提示词</div>
               <div class="refine-chips" id="refineChips">
-                <button type="button" class="tab-chip" data-refine="保留核心意图，大幅压缩字数，使指令更简洁有力">更简洁精炼</button>
-                <button type="button" class="tab-chip" data-refine="补充更严格的边界条件、禁止事项和质量自检标准">补充边界与禁忌</button>
-                <button type="button" class="tab-chip" data-refine="增加清晰的输出格式模板和 1 个高质量 Few-shot 示例占位">加入输出模板与示例</button>
-                <button type="button" class="tab-chip" data-refine="增强专家角色设定与分步思考（Chain-of-Thought）引导">增强专家思考引导</button>
+                <button type="button" class="tab-chip" data-refine="保留核心意图，大幅压缩字数，删除一切同义反复，做到删掉任何一条都会影响结果">更简洁高密度</button>
+                <button type="button" class="tab-chip" data-refine="删除所有空洞形容词和大师人设套话，全部替换为可检查的验收标准（Definition of Done）与1组好/坏对比示例">去 AI 味：换验收标准与对比</button>
+                <button type="button" class="tab-chip" data-refine="锁定核心边界与防漂移红线，明确遇到冲突或信息不足时的优先级取舍策略">锁定边界与取舍</button>
+                <button type="button" class="tab-chip" data-refine="加入1段2-5行的贴合风格的微示例与清晰的交付输出模板">补充风格微示例</button>
               </div>
               <div class="refine-input-row">
                 <input

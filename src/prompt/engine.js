@@ -470,10 +470,10 @@ ${formatAnswers(answers)}
 }
 
 const STYLE_INSTRUCTIONS = {
-  structured: '生成「结构化完整版」提示词：使用清晰的 Markdown 分节（如 角色设定、任务背景、核心要求、约束条件、输出格式、工作流程），逻辑严密、即拿即用。',
-  xml: '生成「XML 标签结构版」提示词（借鉴 Anthropic / 现代推理模型最佳实践）：使用语义化 XML 标签如 <role>、<context>、<task>、<requirements>、<constraints>、<output_format> 清晰分隔各模块，便于大模型精准遵循边界。',
-  concise: '生成「精简高密度版」提示词：去掉冗余修饰，用紧凑、精准、指令感强的段落表达所有关键约束，适合快速粘贴对话。',
-  system: '生成「可复用 System Prompt 模板」：面向智能体或重复使用场景，使用清晰的规则条款，并在需要用户后续填入具体内容的位置使用 {{变量名}} 占位符。'
+  structured: '生成「Markdown 结构版」提示词：遵循人写高水准规范，按需使用 # 任务与背景（仅角色类用 # 角色设定）、# 交付要求与验收标准、# 边界与取舍、# 执行工序 / 风格锚点、# 输出格式，去掉一切空洞头衔与废话。',
+  xml: '生成「XML 标签结构版」提示词：遵循人写高水准规范，使用 <context>、<task>、<criteria>、<constraints>、<example>（按需）、<output_format> 语义标签清晰分隔，高密度无废话。',
+  concise: '生成「精简高密度版」提示词：1~3 段极高密度指令，像资深工程师给聪明同事的一段精准交办，零头衔、零空洞形容词、直击验收标准与边界。',
+  system: '生成「可复用 System Prompt 模板」：紧凑条款化系统指令 + {{变量名}} 占位符 + 简短交付前自检项，避免冗长套话。'
 };
 
 export async function synthesizePrompt({
